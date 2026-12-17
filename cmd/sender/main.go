@@ -6,6 +6,8 @@ import (
 	"log"
 	"net"
 	"os"
+	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
+	"usman-faisal/onion-messaging/shared"
 )
 
 func main() {
@@ -25,11 +27,16 @@ func main() {
 		fmt.Print("> ")
 		if scanner.Scan() {
 			input := scanner.Text() + "\n"
-			b:= []byte(input)
+			b := []byte(input)
 
-			conn.Write(b)
+			hs := keyexchange.NewHandshake()
+			go hs.InitiateHandShake(conn)
+			wrappedMsg, err := shared.WrapMessage(b, shared.MsgTransport)
+			if err != nil {
+				log.Println(err)
+			}
+			conn.Write(wrappedMsg)
 		}
 
 	}
 }
-

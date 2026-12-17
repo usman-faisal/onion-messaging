@@ -2,10 +2,10 @@ package main
 
 import (
 	"bufio"
-	"fmt"
 	"log"
 	"net"
 	"os"
+	"usman-faisal/onion-messaging/shared"
 )
 
 func handle(conn net.Conn) {
@@ -13,7 +13,15 @@ func handle(conn net.Conn) {
 
 	scanner := bufio.NewScanner(conn)
 	for scanner.Scan() {
-		fmt.Println("Received body:", scanner.Text())
+		m := shared.UnwrapMessage(scanner.Bytes())
+		switch m.MessageType {
+		case shared.MsgTransport:
+			log.Println("Received body:", string(m.Message))
+		case shared.MsgHandshakeInit:
+			log.Println("Received body for handshake:", string(m.Message))
+		case shared.MsgHandshakeResp:
+			log.Println("Received body for handshake response:", string(m.Message))
+		}
 	}
 }
 
@@ -28,7 +36,6 @@ func main() {
 		log.Println("failed to connect to server", err)
 	}
 	for {
-
 		conn, err := ln.Accept()
 		if err != nil {
 			log.Println("failed to accept", err)
