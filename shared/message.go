@@ -2,7 +2,7 @@ package shared
 
 import (
 	"encoding/binary"
-	"errors"
+	"fmt"
 	"io"
 )
 
@@ -18,7 +18,7 @@ type Message struct {
 func WrapMessage(message []byte, messageType MessageType) ([]byte, error) {
 	msgLen := len(message)
 	if msgLen > MaxMessageLen {
-		return nil, errors.New("payload exceeds max Noise message size (65535)")
+		return nil, fmt.Errorf("payload is %d bytes, max is %d", msgLen, MaxMessageLen)
 	}
 
 	buf := make([]byte, 3+msgLen)

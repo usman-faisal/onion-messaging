@@ -37,7 +37,7 @@ func newHandshakeState(identity noise.DHKey, initiator bool) (*noise.HandshakeSt
 func InitiateHandShake(conn net.Conn, identity noise.DHKey) (*Session, error) {
 	hs, err := newHandshakeState(identity, true)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("create handshake state: %w", err)
 	}
 
 	// handshake # 1
@@ -46,13 +46,13 @@ func InitiateHandShake(conn net.Conn, identity noise.DHKey) (*Session, error) {
 		return nil, fmt.Errorf("handshake msg 1: %w", err)
 	}
 	if err := shared.WriteFrame(conn, shared.MsgHandshakeInit, msg); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("send handshake msg 1: %w", err)
 	}
 
 	// handshake # 2
 	frame, err := shared.ReadFrame(conn)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read handshake msg 2: %w", err)
 	}
 	if frame.MessageType != shared.MsgHandshakeResp {
 		return nil, fmt.Errorf("expected handshake response, got type %d", frame.MessageType)
@@ -67,7 +67,7 @@ func InitiateHandShake(conn net.Conn, identity noise.DHKey) (*Session, error) {
 		return nil, fmt.Errorf("handshake msg 3: %w", err)
 	}
 	if err := shared.WriteFrame(conn, shared.MsgHandshakeComplete, msg); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("send handshake msg 3: %w", err)
 	}
 
 	return &Session{conn: conn, send: cs1, recv: cs2, PeerStatic: hs.PeerStatic()}, nil
@@ -76,16 +76,16 @@ func InitiateHandShake(conn net.Conn, identity noise.DHKey) (*Session, error) {
 func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
 	hs, err := newHandshakeState(identity, false)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("create handshake state: %w", err)
 	}
 
 	// handshake # 1
 	frame, err := shared.ReadFrame(conn)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read handshake msg 1: %w", err)
 	}
 	if frame.MessageType != shared.MsgHandshakeInit {
-		return nil, fmt.Errorf("expected handshake response, got type %d", frame.MessageType)
+		return nil, fmt.Errorf("expected handshake init, got type %d", frame.MessageType)
 	}
 	if _, _, _, err := hs.ReadMessage(nil, frame.Message); err != nil {
 		return nil, fmt.Errorf("handshake msg 1: %w", err)
@@ -97,13 +97,13 @@ func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
 		return nil, fmt.Errorf("handshake msg 2: %w", err)
 	}
 	if err := shared.WriteFrame(conn, shared.MsgHandshakeResp, msg); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("send handshake msg 2: %w", err)
 	}
 
 	// handshake # 3
 	frame, err = shared.ReadFrame(conn)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read handshake msg 3: %w", err)
 	}
 	if frame.MessageType != shared.MsgHandshakeComplete {
 		return nil, fmt.Errorf("expected handshake complete, got type %d", frame.MessageType)
@@ -125,7 +125,7 @@ func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
 func (s *Session) Send(plaintext []byte) error {
 	ct, err := s.send.Encrypt(nil, nil, plaintext)
 	if err != nil {
-		return err
+		return fmt.Errorf("encrypt message: %w", err)
 	}
 
 	return shared.WriteFrame(s.conn, shared.MsgTransport, ct)
@@ -133,17 +133,16 @@ func (s *Session) Send(plaintext []byte) error {
 
 func (s *Session) Recieve() ([]byte, error) {
 	ct, err := shared.ReadFrame(s.conn)
-
-	log.Println("recieved in recieve", ct)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read message: %w", err)
 	}
+	log.Println("recieved in recieve", ct)
 
 	plaintext, err := s.recv.Decrypt(nil, nil, ct.Message)
 
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decrypt message: %w", err)
 	}
 
-	return plaintext, err
+	return plaintext, nil
 }

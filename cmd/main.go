@@ -27,13 +27,13 @@ func main() {
 
 	ln, err := net.Listen("tcp", "localhost:"+listenPort)
 	if err != nil {
-		log.Fatal("failed to start server: ", err)
+		log.Fatalf("failed to listen on port %s: %v", listenPort, err)
 	}
 	log.Println("listening on port", listenPort)
 
 	identity, err := keyexchange.NewIdentity()
 	if err != nil {
-		log.Fatalln("failed generating identity ", err)
+		log.Fatalf("failed to generate identity: %v", err)
 	}
 
 	go listen(ln, identity)
@@ -45,7 +45,7 @@ func listen(ln net.Listener, identity noise.DHKey) {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
-			log.Println("failed to accept", err)
+			log.Printf("failed to accept connection: %v", err)
 			continue
 		}
 
@@ -58,7 +58,8 @@ func handleInbound(conn net.Conn, identity noise.DHKey) {
 
 	session, err := keyexchange.Respond(conn, identity)
 	if err != nil {
-		log.Fatalf("Can't generate secure session")
+		log.Printf("handshake with %s failed: %v", conn.RemoteAddr(), err)
+		return
 	}
 	for {
 		msg, err := session.Recieve()
@@ -66,7 +67,7 @@ func handleInbound(conn net.Conn, identity noise.DHKey) {
 			if errors.Is(err, io.EOF) {
 				log.Println("peer disconnected")
 			} else {
-				log.Println("receive error:", err)
+				log.Printf("failed to receive message: %v", err)
 			}
 			return
 		}
@@ -82,7 +83,7 @@ func dialPeer(peerPort string, identity noise.DHKey) {
 		if err == nil {
 			break
 		}
-		log.Println("peer not up yet, retrying in 1s...")
+		log.Printf("could not reach peer, retrying in 1s: %v", err)
 		time.Sleep(1 * time.Second)
 	}
 	defer conn.Close()
@@ -90,12 +91,15 @@ func dialPeer(peerPort string, identity noise.DHKey) {
 
 	sess, err := keyexchange.InitiateHandShake(conn, identity)
 	if err != nil {
-		log.Fatalln("unable to generate secure session", err)
+		log.Fatalf("handshake with peer on port %s failed: %v", peerPort, err)
 	}
 
 	scanner := bufio.NewScanner(os.Stdin)
 	for {
 		if !scanner.Scan() {
+			if err := scanner.Err(); err != nil {
+				log.Printf("failed to read input: %v", err)
+			}
 			return
 		}
 
@@ -103,7 +107,7 @@ func dialPeer(peerPort string, identity noise.DHKey) {
 		b := []byte(input)
 		err := sess.Send(b)
 		if err != nil {
-			log.Println("something went wrong sending msg", err)
+			log.Printf("failed to send message: %v", err)
 		}
 	}
 }
