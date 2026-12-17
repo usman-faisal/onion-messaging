@@ -3,7 +3,12 @@ package shared
 import (
 	"encoding/binary"
 	"errors"
+	"io"
 )
+
+const headerLen = 3
+
+const MaxMessageLen = 65535
 
 type Message struct {
 	MessageType MessageType // 1 byte
@@ -12,7 +17,7 @@ type Message struct {
 
 func WrapMessage(message []byte, messageType MessageType) ([]byte, error) {
 	msgLen := len(message)
-	if msgLen > 65535 {
+	if msgLen > MaxMessageLen {
 		return nil, errors.New("payload exceeds max Noise message size (65535)")
 	}
 
@@ -38,4 +43,28 @@ func UnwrapMessage(b []byte) Message {
 		Message:     payload,
 		MessageType: messageType,
 	}
+}
+
+func WriteFrame(w io.Writer, messageType MessageType, payload []byte) error {
+	frame, err := WrapMessage(payload, messageType)
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(frame)
+	return err
+}
+
+func ReadFrame(r io.Reader) (Message, error) {
+	var header [headerLen]byte
+	if _, err := io.ReadFull(r, header[:]); err != nil {
+		return Message{}, err
+	}
+
+	length := binary.BigEndian.Uint16(header[1:3])
+	payload := make([]byte, length)
+	if _, err := io.ReadFull(r, payload); err != nil {
+		return Message{}, err
+	}
+
+	return Message{MessageType: MessageType(header[0]), Message: payload}, nil
 }
