@@ -3,7 +3,6 @@ package keyexchange
 import (
 	"crypto/rand"
 	"fmt"
-	"log"
 	"net"
 	"usman-faisal/onion-messaging/shared"
 
@@ -12,14 +11,7 @@ import (
 
 var suite = noise.NewCipherSuite(noise.DH25519, noise.CipherChaChaPoly, noise.HashBLAKE2s)
 
-type Session struct {
-	conn       net.Conn
-	send       *noise.CipherState
-	recv       *noise.CipherState
-	PeerStatic []byte //public key
-}
-
-// new public key
+// new public key, need to persist on disk
 func NewIdentity() (noise.DHKey, error) {
 	return suite.GenerateKeypair(rand.Reader)
 }
@@ -34,7 +26,7 @@ func newHandshakeState(identity noise.DHKey, initiator bool) (*noise.HandshakeSt
 	})
 }
 
-func InitiateHandShake(conn net.Conn, identity noise.DHKey) (*Session, error) {
+func InitiateHandshake(conn net.Conn, identity noise.DHKey) (*Session, error) {
 	hs, err := newHandshakeState(identity, true)
 	if err != nil {
 		return nil, fmt.Errorf("create handshake state: %w", err)
@@ -120,29 +112,4 @@ func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
 		recv:       cs1,
 		PeerStatic: hs.PeerStatic(),
 	}, nil
-}
-
-func (s *Session) Send(plaintext []byte) error {
-	ct, err := s.send.Encrypt(nil, nil, plaintext)
-	if err != nil {
-		return fmt.Errorf("encrypt message: %w", err)
-	}
-
-	return shared.WriteFrame(s.conn, shared.MsgTransport, ct)
-}
-
-func (s *Session) Recieve() ([]byte, error) {
-	ct, err := shared.ReadFrame(s.conn)
-	if err != nil {
-		return nil, fmt.Errorf("read message: %w", err)
-	}
-	log.Println("recieved in recieve", ct)
-
-	plaintext, err := s.recv.Decrypt(nil, nil, ct.Message)
-
-	if err != nil {
-		return nil, fmt.Errorf("decrypt message: %w", err)
-	}
-
-	return plaintext, nil
 }

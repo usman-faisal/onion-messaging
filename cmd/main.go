@@ -78,6 +78,8 @@ func handleInbound(conn net.Conn, identity noise.DHKey) {
 func dialPeer(peerPort string, identity noise.DHKey) {
 	var conn net.Conn
 	var err error
+
+	// only for dev, keeps retrying
 	for {
 		conn, err = net.Dial("tcp", "localhost:"+peerPort)
 		if err == nil {
@@ -89,7 +91,7 @@ func dialPeer(peerPort string, identity noise.DHKey) {
 	defer conn.Close()
 	log.Println("connected to peer on port", peerPort)
 
-	sess, err := keyexchange.InitiateHandShake(conn, identity)
+	sess, err := keyexchange.InitiateHandshake(conn, identity)
 	if err != nil {
 		log.Fatalf("handshake with peer on port %s failed: %v", peerPort, err)
 	}
