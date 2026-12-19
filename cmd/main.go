@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"errors"
+	"flag"
 	"io"
 	"log"
 	"net"
@@ -10,35 +11,39 @@ import (
 	"time"
 
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
+	"usman-faisal/onion-messaging/shared/transport"
 
 	"github.com/flynn/noise"
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		log.Fatalf("usage: %s <port> [peerPort]", os.Args[0])
-	}
+	listenPort := flag.String("listen", "", "port to listen on")
+	peerPort := flag.String("peer", "", "peer port to dial")
+	flag.Parse()
 
-	listenPort := os.Args[1]
-	peerPort := listenPort
-	if len(os.Args) >= 3 {
-		peerPort = os.Args[2]
+	if *listenPort == "" && *peerPort == "" {
+		log.Fatalf("usage: %s [-listen <port>] [-peer <port>]", os.Args[0])
 	}
-
-	ln, err := net.Listen("tcp", "localhost:"+listenPort)
-	if err != nil {
-		log.Fatalf("failed to listen on port %s: %v", listenPort, err)
-	}
-	log.Println("listening on port", listenPort)
 
 	identity, err := keyexchange.NewIdentity()
 	if err != nil {
 		log.Fatalf("failed to generate identity: %v", err)
 	}
 
-	go listen(ln, identity)
+	if *listenPort != "" {
+		ln, err := net.Listen("tcp", "localhost:"+*listenPort)
+		if err != nil {
+			log.Fatalf("failed to listen on port %s: %v", *listenPort, err)
+		}
+		log.Println("listening on port", *listenPort)
+		go listen(ln, identity)
+	}
 
-	dialPeer(peerPort, identity)
+	if *peerPort == "" {
+		select {}
+	}
+
+	dialPeer(*peerPort, identity)
 }
 
 func listen(ln net.Listener, identity noise.DHKey) {
@@ -71,7 +76,7 @@ func handleInbound(conn net.Conn, identity noise.DHKey) {
 			}
 			return
 		}
-		log.Printf("Received: %s", msg)
+		log.Printf("Received: %s", msg.Message)
 	}
 }
 
@@ -107,7 +112,7 @@ func dialPeer(peerPort string, identity noise.DHKey) {
 
 		input := scanner.Text() + "\n"
 		b := []byte(input)
-		err := sess.Send(b)
+		err := sess.Send(transport.Message{MessageType: transport.MsgTransport, Message: b})
 		if err != nil {
 			log.Printf("failed to send message: %v", err)
 		}
