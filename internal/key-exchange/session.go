@@ -12,10 +12,13 @@ type Session struct {
 	conn       net.Conn
 	send       *noise.CipherState
 	recv       *noise.CipherState
+	CircuitID  uint16
+	Src        uint16
+	Dest       uint16
 	PeerStatic []byte //public key
 }
 
-func (s *Session) Send(plaintext []byte, src uint16, dest uint16) error {
+func (s *Session) Send(plaintext []byte) error {
 	ct, err := s.send.Encrypt(nil, nil, plaintext)
 	if err != nil {
 		return fmt.Errorf("encrypt message: %w", err)
@@ -26,9 +29,9 @@ func (s *Session) Send(plaintext []byte, src uint16, dest uint16) error {
 			MessageType: transport.MsgTransport,
 			Message:     ct,
 		},
-		CircuitID: 1,
-		Src:       src,
-		Dest:      dest,
+		CircuitID: s.CircuitID,
+		Src:       s.Src,
+		Dest:      s.Dest,
 	})
 }
 

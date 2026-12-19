@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"errors"
+	"flag"
 	"io"
 	"log"
 	"net"
@@ -16,40 +17,50 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		log.Fatalf("usage: %s <port> [peerPort]", os.Args[0])
+	listenPort := flag.String("listen", "", "port to listen on")
+	peerPort := flag.String("peer", "", "peer port to dial")
+	flag.Parse()
+
+	if *listenPort == "" && *peerPort == "" {
+		log.Fatalf("usage: %s [-listen <port>] [-peer <port>]", os.Args[0])
 	}
 
-	listenPort := os.Args[1]
-	peerPort := listenPort
-	if len(os.Args) >= 3 {
-		peerPort = os.Args[2]
-	}
-
-	ln, err := net.Listen("tcp", "localhost:"+listenPort)
-	if err != nil {
-		log.Fatalf("failed to listen on port %s: %v", listenPort, err)
-	}
-	log.Println("listening on port", listenPort)
+	l := parsePort(*listenPort)
+	p := parsePort(*peerPort)
 
 	identity, err := keyexchange.NewIdentity()
 	if err != nil {
 		log.Fatalf("failed to generate identity: %v", err)
 	}
-	l, e := strconv.Atoi(listenPort)
-	if e != nil {
 
+	if *listenPort != "" {
+		ln, err := net.Listen("tcp", "localhost:"+*listenPort)
+		if err != nil {
+			log.Fatalf("failed to listen on port %s: %v", *listenPort, err)
+		}
+		log.Println("listening on port", *listenPort)
+		go listen(ln, identity)
 	}
-	p, e := strconv.Atoi(peerPort)
-	if e != nil {
 
+	if *peerPort == "" {
+		select {}
 	}
-	go listen(ln, identity, uint16(l), uint16(p))
 
-	dialPeer(peerPort, identity, uint16(l), uint16(p))
+	dialPeer(*peerPort, identity, l, p)
 }
 
-func listen(ln net.Listener, identity noise.DHKey, src uint16, dest uint16) {
+func parsePort(port string) uint16 {
+	if port == "" {
+		return 0
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil {
+		log.Fatalf("invalid port %q: %v", port, err)
+	}
+	return uint16(n)
+}
+
+func listen(ln net.Listener, identity noise.DHKey) {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
@@ -57,14 +68,14 @@ func listen(ln net.Listener, identity noise.DHKey, src uint16, dest uint16) {
 			continue
 		}
 
-		go handleInbound(conn, identity, src, dest)
+		go handleInbound(conn, identity)
 	}
 }
 
-func handleInbound(conn net.Conn, identity noise.DHKey, src uint16, dest uint16) {
+func handleInbound(conn net.Conn, identity noise.DHKey) {
 	defer conn.Close()
 
-	session, err := keyexchange.Respond(conn, identity, src, dest)
+	session, err := keyexchange.Respond(conn, identity)
 	if err != nil {
 		log.Printf("handshake with %s failed: %v", conn.RemoteAddr(), err)
 		return
@@ -115,7 +126,7 @@ func dialPeer(peerPort string, identity noise.DHKey, src uint16, dest uint16) {
 
 		input := scanner.Text() + "\n"
 		b := []byte(input)
-		err := sess.Send(b, src, dest)
+		err := sess.Send(b)
 		if err != nil {
 			log.Printf("failed to send message: %v", err)
 		}
