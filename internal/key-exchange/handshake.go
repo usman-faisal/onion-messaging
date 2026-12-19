@@ -141,13 +141,12 @@ func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
 	}
 
 	return &Session{
-		conn:      conn,
-		send:      cs2,
-		recv:      cs1,
-		CircuitID: frame.CircuitID,
-		Src:       frame.Src,
-		Dest:      frame.Dest,
-
+		conn:       conn,
+		send:       cs2,
+		recv:       cs1,
+		CircuitID:  frame.CircuitID,
+		Src:        frame.Dest,
+		Dest:       frame.Src,
 		PeerStatic: hs.PeerStatic(),
 	}, nil
 }
