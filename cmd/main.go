@@ -8,7 +8,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"strconv"
 	"time"
 
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
@@ -24,9 +23,6 @@ func main() {
 	if *listenPort == "" && *peerPort == "" {
 		log.Fatalf("usage: %s [-listen <port>] [-peer <port>]", os.Args[0])
 	}
-
-	l := parsePort(*listenPort)
-	p := parsePort(*peerPort)
 
 	identity, err := keyexchange.NewIdentity()
 	if err != nil {
@@ -46,18 +42,7 @@ func main() {
 		select {}
 	}
 
-	dialPeer(*peerPort, identity, l, p)
-}
-
-func parsePort(port string) uint16 {
-	if port == "" {
-		return 0
-	}
-	n, err := strconv.ParseUint(port, 10, 16)
-	if err != nil {
-		log.Fatalf("invalid port %q: %v", port, err)
-	}
-	return uint16(n)
+	dialPeer(*peerPort, identity)
 }
 
 func listen(ln net.Listener, identity noise.DHKey) {
@@ -94,7 +79,7 @@ func handleInbound(conn net.Conn, identity noise.DHKey) {
 	}
 }
 
-func dialPeer(peerPort string, identity noise.DHKey, src uint16, dest uint16) {
+func dialPeer(peerPort string, identity noise.DHKey) {
 	var conn net.Conn
 	var err error
 
@@ -110,7 +95,7 @@ func dialPeer(peerPort string, identity noise.DHKey, src uint16, dest uint16) {
 	defer conn.Close()
 	log.Println("connected to peer on port", peerPort)
 
-	sess, err := keyexchange.InitiateHandshake(conn, identity, src, dest)
+	sess, err := keyexchange.InitiateHandshake(conn, identity)
 	if err != nil {
 		log.Fatalf("handshake with peer on port %s failed: %v", peerPort, err)
 	}

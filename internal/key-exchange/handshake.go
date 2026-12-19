@@ -31,7 +31,7 @@ func newHandshakeState(identity noise.DHKey, initiator bool) (*noise.HandshakeSt
 	})
 }
 
-func InitiateHandshake(conn net.Conn, identity noise.DHKey, src uint16, dest uint16) (*Session, error) {
+func InitiateHandshake(conn net.Conn, identity noise.DHKey) (*Session, error) {
 	hs, err := newHandshakeState(identity, true)
 	if err != nil {
 		return nil, fmt.Errorf("create handshake state: %w", err)
@@ -50,8 +50,6 @@ func InitiateHandshake(conn net.Conn, identity noise.DHKey, src uint16, dest uin
 			Message:     msg,
 		},
 		CircuitID: circID,
-		Src:       src,
-		Dest:      dest,
 	}); err != nil {
 		return nil, fmt.Errorf("send handshake msg 1: %w", err)
 	}
@@ -82,13 +80,11 @@ func InitiateHandshake(conn net.Conn, identity noise.DHKey, src uint16, dest uin
 			Message:     msg,
 		},
 		CircuitID: circID,
-		Src:       src,
-		Dest:      dest,
 	}); err != nil {
 		return nil, fmt.Errorf("send handshake msg 3: %w", err)
 	}
 
-	return &Session{conn: conn, send: cs1, recv: cs2, CircuitID: circID, Src: src, Dest: dest, PeerStatic: hs.PeerStatic()}, nil
+	return &Session{conn: conn, send: cs1, recv: cs2, CircuitID: circID, PeerStatic: hs.PeerStatic()}, nil
 }
 
 func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
@@ -120,8 +116,6 @@ func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
 			Message:     msg,
 		},
 		CircuitID: frame.CircuitID,
-		Src:       frame.Dest,
-		Dest:      frame.Src,
 	}); err != nil {
 		return nil, fmt.Errorf("send handshake msg 2: %w", err)
 	}
@@ -145,8 +139,6 @@ func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
 		send:       cs2,
 		recv:       cs1,
 		CircuitID:  frame.CircuitID,
-		Src:        frame.Dest,
-		Dest:       frame.Src,
 		PeerStatic: hs.PeerStatic(),
 	}, nil
 }

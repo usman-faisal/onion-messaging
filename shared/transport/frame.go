@@ -11,7 +11,7 @@ func WriteFrame(w io.Writer, c *Cell) error {
 		return err
 	}
 
-	frame := WrapCell(m, c.CircuitID, c.Src, c.Dest)
+	frame := WrapCell(m, c.CircuitID)
 	_, err = w.Write(frame)
 	return err
 }

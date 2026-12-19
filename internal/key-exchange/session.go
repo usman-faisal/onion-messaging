@@ -13,8 +13,6 @@ type Session struct {
 	send       *noise.CipherState
 	recv       *noise.CipherState
 	CircuitID  uint16
-	Src        uint16
-	Dest       uint16
 	PeerStatic []byte //public key
 }
 
@@ -30,8 +28,6 @@ func (s *Session) Send(plaintext []byte) error {
 			Message:     ct,
 		},
 		CircuitID: s.CircuitID,
-		Src:       s.Src,
-		Dest:      s.Dest,
 	})
 }
 
