@@ -8,10 +8,16 @@ const (
 	MsgHandshakeResp
 	MsgHandshakeComplete
 
-	// transport
+	// contains the actual msg/data
 	MsgTransport
 
-	// MsgCell
 	// means this message contains another cell
 	MsgCell
+)
+
+type Command uint8
+
+const (
+	CmdHandshake Command = iota + 1
+	CmdRelay
 )

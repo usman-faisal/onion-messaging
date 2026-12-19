@@ -1,11 +1,13 @@
 package transport
 
 import (
-	"encoding/binary"
 	"fmt"
 )
 
-const headerLen = 3
+const (
+	MessageTypeSize   = 1
+	MessageHeaderSize = MessageTypeSize
+)
 
 const MaxMessageLen = 65535
 
@@ -20,26 +22,21 @@ func WrapMessage(message []byte, messageType MessageType) ([]byte, error) {
 		return nil, fmt.Errorf("payload is %d bytes, max is %d", msgLen, MaxMessageLen)
 	}
 
-	buf := make([]byte, headerLen+msgLen)
+	buf := make([]byte, MessageHeaderSize+msgLen)
 	buf[0] = byte(messageType)
 
-	binary.BigEndian.PutUint16(buf[1:3], uint16(msgLen))
-
-	copy(buf[3:], message)
+	copy(buf[1:], message)
 
 	return buf, nil
 }
 
-func UnwrapMessage(b []byte) Message {
-	messageType := MessageType(b[0])
-
-	length := binary.BigEndian.Uint16(b[1:3])
-
-	payload := make([]byte, length)
-	copy(payload, b[headerLen:headerLen+int(length)])
+func UnwrapMessage(b []byte) (Message, error) {
+	if len(b) < MessageHeaderSize {
+		return Message{}, fmt.Errorf("message is %d bytes, need at least %d", len(b), MessageHeaderSize)
+	}
 
 	return Message{
-		Message:     payload,
-		MessageType: messageType,
-	}
+		MessageType: MessageType(b[0]),
+		Message:     b[MessageHeaderSize:],
+	}, nil
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
+	"usman-faisal/onion-messaging/shared/transport"
 
 	"github.com/flynn/noise"
 )
@@ -75,7 +76,7 @@ func handleInbound(conn net.Conn, identity noise.DHKey) {
 			}
 			return
 		}
-		log.Printf("Received: %s", msg)
+		log.Printf("Received: %s", msg.Message)
 	}
 }
 
@@ -111,7 +112,7 @@ func dialPeer(peerPort string, identity noise.DHKey) {
 
 		input := scanner.Text() + "\n"
 		b := []byte(input)
-		err := sess.Send(b)
+		err := sess.Send(transport.Message{MessageType: transport.MsgTransport, Message: b})
 		if err != nil {
 			log.Printf("failed to send message: %v", err)
 		}

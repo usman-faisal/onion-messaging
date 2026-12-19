@@ -6,34 +6,28 @@ import (
 )
 
 func WriteFrame(w io.Writer, c *Cell) error {
-	m, err := WrapMessage(c.M.Message, c.M.MessageType)
+	frame, err := WrapCell(c.Payload, c.CircuitID, uint8(c.C))
 	if err != nil {
 		return err
 	}
 
-	frame := WrapCell(m, c.CircuitID)
 	_, err = w.Write(frame)
 	return err
 }
 
 func ReadFrame(r io.Reader) (Cell, error) {
-	var header [headerLen]byte
+	var header [CellHeaderSize]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
 		return Cell{}, err
 	}
 
-	length := binary.BigEndian.Uint16(header[1:3])
-	remaining := make([]byte, length+CellHeaderSize)
-	if _, err := io.ReadFull(r, remaining); err != nil {
+	payloadLength := binary.BigEndian.Uint16(header[:LengthSize])
+	frame := make([]byte, CellHeaderSize+int(payloadLength))
+	copy(frame, header[:])
+
+	if _, err := io.ReadFull(r, frame[CellHeaderSize:]); err != nil {
 		return Cell{}, err
 	}
 
-	frame := make([]byte, headerLen+len(remaining))
-
-	copy(frame, header[:])
-	copy(frame[headerLen:], remaining)
-
-	cell := UnwrapCell(frame)
-
-	return *cell, nil
+	return *UnwrapCell(frame), nil
 }
