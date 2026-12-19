@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"strconv"
 	"time"
 
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
@@ -35,13 +36,20 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to generate identity: %v", err)
 	}
+	l, e := strconv.Atoi(listenPort)
+	if e != nil {
 
-	go listen(ln, identity)
+	}
+	p, e := strconv.Atoi(peerPort)
+	if e != nil {
 
-	dialPeer(peerPort, identity)
+	}
+	go listen(ln, identity, uint16(l), uint16(p))
+
+	dialPeer(peerPort, identity, uint16(l), uint16(p))
 }
 
-func listen(ln net.Listener, identity noise.DHKey) {
+func listen(ln net.Listener, identity noise.DHKey, src uint16, dest uint16) {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
@@ -49,14 +57,14 @@ func listen(ln net.Listener, identity noise.DHKey) {
 			continue
 		}
 
-		go handleInbound(conn, identity)
+		go handleInbound(conn, identity, src, dest)
 	}
 }
 
-func handleInbound(conn net.Conn, identity noise.DHKey) {
+func handleInbound(conn net.Conn, identity noise.DHKey, src uint16, dest uint16) {
 	defer conn.Close()
 
-	session, err := keyexchange.Respond(conn, identity)
+	session, err := keyexchange.Respond(conn, identity, src, dest)
 	if err != nil {
 		log.Printf("handshake with %s failed: %v", conn.RemoteAddr(), err)
 		return
@@ -75,7 +83,7 @@ func handleInbound(conn net.Conn, identity noise.DHKey) {
 	}
 }
 
-func dialPeer(peerPort string, identity noise.DHKey) {
+func dialPeer(peerPort string, identity noise.DHKey, src uint16, dest uint16) {
 	var conn net.Conn
 	var err error
 
@@ -91,7 +99,7 @@ func dialPeer(peerPort string, identity noise.DHKey) {
 	defer conn.Close()
 	log.Println("connected to peer on port", peerPort)
 
-	sess, err := keyexchange.InitiateHandshake(conn, identity)
+	sess, err := keyexchange.InitiateHandshake(conn, identity, src, dest)
 	if err != nil {
 		log.Fatalf("handshake with peer on port %s failed: %v", peerPort, err)
 	}
@@ -107,7 +115,7 @@ func dialPeer(peerPort string, identity noise.DHKey) {
 
 		input := scanner.Text() + "\n"
 		b := []byte(input)
-		err := sess.Send(b)
+		err := sess.Send(b, src, dest)
 		if err != nil {
 			log.Printf("failed to send message: %v", err)
 		}

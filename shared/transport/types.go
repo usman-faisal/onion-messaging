@@ -1,4 +1,4 @@
-package shared
+package transport
 
 type MessageType uint8
 
@@ -10,4 +10,8 @@ const (
 
 	// transport
 	MsgTransport
+
+	// MsgCell
+	// means this message contains another cell
+	MsgCell
 )

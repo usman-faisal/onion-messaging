@@ -3,8 +3,9 @@ package keyexchange
 import (
 	"crypto/rand"
 	"fmt"
+	mathrand "math/rand/v2"
 	"net"
-	"usman-faisal/onion-messaging/shared"
+	"usman-faisal/onion-messaging/shared/transport"
 
 	"github.com/flynn/noise"
 )
@@ -14,6 +15,10 @@ var suite = noise.NewCipherSuite(noise.DH25519, noise.CipherChaChaPoly, noise.Ha
 // new public key, need to persist on disk
 func NewIdentity() (noise.DHKey, error) {
 	return suite.GenerateKeypair(rand.Reader)
+}
+
+func GenCircuitID() uint16 {
+	return uint16(mathrand.Uint32())
 }
 
 func newHandshakeState(identity noise.DHKey, initiator bool) (*noise.HandshakeState, error) {
@@ -26,30 +31,43 @@ func newHandshakeState(identity noise.DHKey, initiator bool) (*noise.HandshakeSt
 	})
 }
 
-func InitiateHandshake(conn net.Conn, identity noise.DHKey) (*Session, error) {
+func InitiateHandshake(conn net.Conn, identity noise.DHKey, src uint16, dest uint16) (*Session, error) {
 	hs, err := newHandshakeState(identity, true)
 	if err != nil {
 		return nil, fmt.Errorf("create handshake state: %w", err)
 	}
+
+	circID := GenCircuitID()
 
 	// handshake # 1
 	msg, _, _, err := hs.WriteMessage(nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("handshake msg 1: %w", err)
 	}
-	if err := shared.WriteFrame(conn, shared.MsgHandshakeInit, msg); err != nil {
+	if err := transport.WriteFrame(conn, &transport.Cell{
+		M: transport.Message{
+			MessageType: transport.MsgHandshakeInit,
+			Message:     msg,
+		},
+		CircuitID: circID,
+		Src:       src,
+		Dest:      dest,
+	}); err != nil {
 		return nil, fmt.Errorf("send handshake msg 1: %w", err)
 	}
 
 	// handshake # 2
-	frame, err := shared.ReadFrame(conn)
+	frame, err := transport.ReadFrame(conn)
 	if err != nil {
 		return nil, fmt.Errorf("read handshake msg 2: %w", err)
 	}
-	if frame.MessageType != shared.MsgHandshakeResp {
-		return nil, fmt.Errorf("expected handshake response, got type %d", frame.MessageType)
+	if frame.M.MessageType != transport.MsgHandshakeResp {
+		return nil, fmt.Errorf("expected handshake response, got type %d", frame.M.MessageType)
 	}
-	if _, _, _, err := hs.ReadMessage(nil, frame.Message); err != nil {
+	if frame.CircuitID != circID {
+		return nil, fmt.Errorf("failed to negotiate a circ id, proposed: %d recieved: %d", circID, frame.CircuitID)
+	}
+	if _, _, _, err := hs.ReadMessage(nil, frame.M.Message); err != nil {
 		return nil, fmt.Errorf("handshake msg 2: %w", err)
 	}
 
@@ -58,28 +76,35 @@ func InitiateHandshake(conn net.Conn, identity noise.DHKey) (*Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("handshake msg 3: %w", err)
 	}
-	if err := shared.WriteFrame(conn, shared.MsgHandshakeComplete, msg); err != nil {
+	if err := transport.WriteFrame(conn, &transport.Cell{
+		M: transport.Message{
+			MessageType: transport.MsgHandshakeComplete,
+			Message:     msg,
+		},
+		Src:  src,
+		Dest: dest,
+	}); err != nil {
 		return nil, fmt.Errorf("send handshake msg 3: %w", err)
 	}
 
 	return &Session{conn: conn, send: cs1, recv: cs2, PeerStatic: hs.PeerStatic()}, nil
 }
 
-func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
+func Respond(conn net.Conn, identity noise.DHKey, src uint16, dest uint16) (*Session, error) {
 	hs, err := newHandshakeState(identity, false)
 	if err != nil {
 		return nil, fmt.Errorf("create handshake state: %w", err)
 	}
 
 	// handshake # 1
-	frame, err := shared.ReadFrame(conn)
+	frame, err := transport.ReadFrame(conn)
 	if err != nil {
 		return nil, fmt.Errorf("read handshake msg 1: %w", err)
 	}
-	if frame.MessageType != shared.MsgHandshakeInit {
-		return nil, fmt.Errorf("expected handshake init, got type %d", frame.MessageType)
+	if frame.M.MessageType != transport.MsgHandshakeInit {
+		return nil, fmt.Errorf("expected handshake init, got type %d", frame.M.MessageType)
 	}
-	if _, _, _, err := hs.ReadMessage(nil, frame.Message); err != nil {
+	if _, _, _, err := hs.ReadMessage(nil, frame.M.Message); err != nil {
 		return nil, fmt.Errorf("handshake msg 1: %w", err)
 	}
 
@@ -88,20 +113,28 @@ func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("handshake msg 2: %w", err)
 	}
-	if err := shared.WriteFrame(conn, shared.MsgHandshakeResp, msg); err != nil {
+	if err := transport.WriteFrame(conn, &transport.Cell{
+		M: transport.Message{
+			MessageType: transport.MsgHandshakeResp,
+			Message:     msg,
+		},
+		CircuitID: frame.CircuitID,
+		Src:       src,
+		Dest:      dest,
+	}); err != nil {
 		return nil, fmt.Errorf("send handshake msg 2: %w", err)
 	}
 
 	// handshake # 3
-	frame, err = shared.ReadFrame(conn)
+	frame, err = transport.ReadFrame(conn)
 	if err != nil {
 		return nil, fmt.Errorf("read handshake msg 3: %w", err)
 	}
-	if frame.MessageType != shared.MsgHandshakeComplete {
-		return nil, fmt.Errorf("expected handshake complete, got type %d", frame.MessageType)
+	if frame.M.MessageType != transport.MsgHandshakeComplete {
+		return nil, fmt.Errorf("expected handshake complete, got type %d", frame.M.MessageType)
 	}
 
-	_, cs1, cs2, err := hs.ReadMessage(nil, frame.Message)
+	_, cs1, cs2, err := hs.ReadMessage(nil, frame.M.Message)
 	if err != nil {
 		return nil, fmt.Errorf("handshake msg 3: %w", err)
 	}
