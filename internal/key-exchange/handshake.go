@@ -5,6 +5,7 @@ import (
 	"fmt"
 	mathrand "math/rand/v2"
 	"net"
+	"usman-faisal/onion-messaging/internal/registry"
 	"usman-faisal/onion-messaging/shared/transport"
 
 	"github.com/flynn/noise"
@@ -21,18 +22,19 @@ func GenCircuitID() uint16 {
 	return uint16(mathrand.Uint32())
 }
 
-func newHandshakeState(identity noise.DHKey, initiator bool) (*noise.HandshakeState, error) {
+func newHandshakeState(identity noise.DHKey, node registry.Node, initiator bool) (*noise.HandshakeState, error) {
 	return noise.NewHandshakeState(noise.Config{
 		CipherSuite:   suite,
 		Random:        rand.Reader,
-		Pattern:       noise.HandshakeXX,
+		Pattern:       noise.HandshakeNK,
 		Initiator:     initiator,
 		StaticKeypair: identity,
+		PeerStatic:    node.StaticPub,
 	})
 }
 
-func InitiateHandshake(conn net.Conn, identity noise.DHKey) (*Session, error) {
-	hs, err := newHandshakeState(identity, true)
+func InitiateHandshake(conn net.Conn, identity noise.DHKey, node registry.Node) (*Session, error) {
+	hs, err := newHandshakeState(identity, node, true)
 	if err != nil {
 		return nil, fmt.Errorf("create handshake state: %w", err)
 	}
@@ -56,24 +58,22 @@ func InitiateHandshake(conn net.Conn, identity noise.DHKey) (*Session, error) {
 	if frame.CircuitID != circID {
 		return nil, fmt.Errorf("failed to negotiate a circ id, proposed: %d recieved: %d", circID, frame.CircuitID)
 	}
-	if _, _, _, err := hs.ReadMessage(nil, hm); err != nil {
-		return nil, fmt.Errorf("handshake msg 2: %w", err)
-	}
 
-	// handshake # 3
-	msg, cs1, cs2, err := hs.WriteMessage(nil, nil)
-	if err != nil {
-		return nil, fmt.Errorf("handshake msg 3: %w", err)
-	}
-	if err := writeHandshake(conn, circID, transport.MsgHandshakeComplete, msg); err != nil {
-		return nil, fmt.Errorf("send handshake msg 3: %w", err)
-	}
+	_, cs1, cs2, err := hs.ReadMessage(nil, hm)
+	// // handshake # 3
+	// msg, cs1, cs2, err := hs.WriteMessage(nil, nil)
+	// if err != nil {
+	// 	return nil, fmt.Errorf("handshake msg 3: %w", err)
+	// }
+	// if err := writeHandshake(conn, circID, transport.MsgHandshakeComplete, msg); err != nil {
+	// 	return nil, fmt.Errorf("send handshake msg 3: %w", err)
+	// }
 
-	return &Session{conn: conn, send: cs1, recv: cs2, CircuitID: circID, PeerStatic: hs.PeerStatic()}, nil
+	return &Session{conn: conn, send: cs1, recv: cs2, CircuitID: circID, PeerStatic: node.StaticPub}, nil
 }
 
-func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
-	hs, err := newHandshakeState(identity, false)
+func Respond(conn net.Conn, identity noise.DHKey, node registry.Node) (*Session, error) {
+	hs, err := newHandshakeState(identity, node, false)
 	if err != nil {
 		return nil, fmt.Errorf("create handshake state: %w", err)
 	}
@@ -88,7 +88,7 @@ func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
 	}
 
 	// handshake # 2
-	msg, _, _, err := hs.WriteMessage(nil, nil)
+	msg, cs1, cs2, err := hs.WriteMessage(nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("handshake msg 2: %w", err)
 	}
@@ -96,23 +96,12 @@ func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
 		return nil, fmt.Errorf("send handshake msg 2: %w", err)
 	}
 
-	// handshake # 3
-	frame, hm, err = readHandshake(conn, transport.MsgHandshakeComplete)
-	if err != nil {
-		return nil, fmt.Errorf("read handshake msg 3: %w", err)
-	}
-
-	_, cs1, cs2, err := hs.ReadMessage(nil, hm)
-	if err != nil {
-		return nil, fmt.Errorf("handshake msg 3: %w", err)
-	}
-
 	return &Session{
 		conn:       conn,
 		send:       cs2,
 		recv:       cs1,
 		CircuitID:  frame.CircuitID,
-		PeerStatic: hs.PeerStatic(),
+		PeerStatic: node.StaticPub,
 	}, nil
 }
 

@@ -55,3 +55,7 @@ func (s *Session) Recieve() (transport.Message, error) {
 
 	return m, nil
 }
+
+func (s *Session) Close() error {
+	return s.conn.Close()
+}
