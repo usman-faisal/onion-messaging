@@ -19,5 +19,7 @@ type Command uint8
 
 const (
 	CmdHandshake Command = iota + 1
+	CmdHandshakeResp
+
 	CmdRelay
 )

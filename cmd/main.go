@@ -1,120 +1,123 @@
 package main
 
 import (
-	"bufio"
 	"errors"
 	"flag"
-	"io"
+	"fmt"
 	"log"
 	"net"
 	"os"
-	"time"
+	"strconv"
 
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
-	"usman-faisal/onion-messaging/shared/transport"
+	"usman-faisal/onion-messaging/internal/node"
+	"usman-faisal/onion-messaging/internal/registry"
+	utils "usman-faisal/onion-messaging/shared"
 
 	"github.com/flynn/noise"
 )
 
-func main() {
-	listenPort := flag.String("listen", "", "port to listen on")
-	peerPort := flag.String("peer", "", "peer port to dial")
+func parsePort(name, value string) (int, error) {
+	if value == "" {
+		return 0, nil
+	}
+	p, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s port %q: %w", name, value, err)
+	}
+	if p < 1 || p > 65535 {
+		return 0, fmt.Errorf("invalid %s port %d: must be between 1 and 65535", name, p)
+	}
+	return p, nil
+}
+
+func parsePorts() (listenPort int, peerPort int, err error) {
+	listenFlag := flag.String("listen", "", "port to listen on")
+	peerFlag := flag.String("peer", "", "peer port to dial")
 	flag.Parse()
 
-	if *listenPort == "" && *peerPort == "" {
+	if *listenFlag == "" && *peerFlag == "" {
+		return 0, 0, errors.New("at least one of -listen or -peer is required")
+	}
+
+	listenPort, err = parsePort("listen", *listenFlag)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	peerPort, err = parsePort("peer", *peerFlag)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	return listenPort, peerPort, nil
+}
+
+func main() {
+	listenPort, peerPort, err := parsePorts()
+	if err != nil {
+		log.Printf("%v", err)
 		log.Fatalf("usage: %s [-listen <port>] [-peer <port>]", os.Args[0])
 	}
 
-	identity, err := keyexchange.NewIdentity()
+	var identity noise.DHKey
+	if listenPort != 0 {
+		identity, err = keyexchange.LoadOrCreateIdentity(listenPort)
+	} else {
+		identity, err = keyexchange.NewIdentity()
+	}
 	if err != nil {
-		log.Fatalf("failed to generate identity: %v", err)
+		log.Fatalf("failed to load identity: %v", err)
 	}
 
-	if *listenPort != "" {
-		ln, err := net.Listen("tcp", "localhost:"+*listenPort)
-		if err != nil {
-			log.Fatalf("failed to listen on port %s: %v", *listenPort, err)
+	n := node.New(identity)
+
+	if listenPort != 0 {
+		if err := registry.Register(listenPort, identity.Public); err != nil {
+			log.Fatalf("failed to register port %d: %v", listenPort, err)
 		}
-		log.Println("listening on port", *listenPort)
-		go listen(ln, identity)
 	}
 
-	if *peerPort == "" {
-		select {}
-	}
-
-	dialPeer(*peerPort, identity)
-}
-
-func listen(ln net.Listener, identity noise.DHKey) {
-	for {
-		conn, err := ln.Accept()
+	var registryNode registry.Node
+	if peerPort != 0 {
+		pub, ok, err := registry.Lookup(peerPort)
 		if err != nil {
-			log.Printf("failed to accept connection: %v", err)
-			continue
+			log.Fatalf("failed to look up peer %d: %v", peerPort, err)
 		}
-
-		go handleInbound(conn, identity)
+		if !ok {
+			log.Fatalf("peer %d is not in the registry", peerPort)
+		}
+		registryNode = registry.Node{
+			Port:      peerPort,
+			StaticPub: pub,
+		}
 	}
-}
 
-func handleInbound(conn net.Conn, identity noise.DHKey) {
-	defer conn.Close()
+	var ln net.Listener
+	if listenPort != 0 {
+		ln, err = net.Listen("tcp", utils.AddrFromPort(listenPort))
+		if err != nil {
+			log.Fatalf("failed to listen on port %d: %v", listenPort, err)
+		}
+		log.Println("listening on port", listenPort)
+	}
 
-	session, err := keyexchange.Respond(conn, identity)
-	if err != nil {
-		log.Printf("handshake with %s failed: %v", conn.RemoteAddr(), err)
+	if peerPort == 0 {
+		n.Serve(ln)
 		return
 	}
-	for {
-		msg, err := session.Recieve()
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				log.Println("peer disconnected")
-			} else {
-				log.Printf("failed to receive message: %v", err)
-			}
-			return
-		}
-		log.Printf("Received: %s", msg.Message)
+
+	if ln != nil {
+		go n.Serve(ln)
 	}
-}
 
-func dialPeer(peerPort string, identity noise.DHKey) {
-	var conn net.Conn
-	var err error
-
-	// only for dev, keeps retrying
-	for {
-		conn, err = net.Dial("tcp", "localhost:"+peerPort)
-		if err == nil {
-			break
-		}
-		log.Printf("could not reach peer, retrying in 1s: %v", err)
-		time.Sleep(1 * time.Second)
-	}
-	defer conn.Close()
-	log.Println("connected to peer on port", peerPort)
-
-	sess, err := keyexchange.InitiateHandshake(conn, identity)
+	sess, err := n.Dial(registryNode)
 	if err != nil {
-		log.Fatalf("handshake with peer on port %s failed: %v", peerPort, err)
+		log.Fatal(err)
 	}
+	defer sess.Close()
 
-	scanner := bufio.NewScanner(os.Stdin)
-	for {
-		if !scanner.Scan() {
-			if err := scanner.Err(); err != nil {
-				log.Printf("failed to read input: %v", err)
-			}
-			return
-		}
-
-		input := scanner.Text() + "\n"
-		b := []byte(input)
-		err := sess.Send(transport.Message{MessageType: transport.MsgTransport, Message: b})
-		if err != nil {
-			log.Printf("failed to send message: %v", err)
-		}
+	if err := node.SendLines(sess, os.Stdin); err != nil {
+		log.Printf("failed to read input: %v", err)
 	}
 }
