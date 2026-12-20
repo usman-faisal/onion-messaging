@@ -5,7 +5,7 @@ import (
 	"fmt"
 	mathrand "math/rand/v2"
 	"net"
-	"usman-faisal/onion-messaging/shared/transport"
+	"usman-faisal/onion-messaging/internal/transport"
 
 	"github.com/flynn/noise"
 )

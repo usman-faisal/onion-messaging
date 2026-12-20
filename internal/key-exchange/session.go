@@ -3,7 +3,7 @@ package keyexchange
 import (
 	"fmt"
 	"net"
-	"usman-faisal/onion-messaging/shared/transport"
+	"usman-faisal/onion-messaging/internal/transport"
 
 	"github.com/flynn/noise"
 )

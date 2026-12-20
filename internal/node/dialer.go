@@ -10,12 +10,11 @@ import (
 
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
 	"usman-faisal/onion-messaging/internal/registry"
-	utils "usman-faisal/onion-messaging/shared"
-	"usman-faisal/onion-messaging/shared/transport"
+	"usman-faisal/onion-messaging/internal/transport"
 )
 
 func (n *Node) Dial(node registry.Node) (*keyexchange.Session, error) {
-	addr := utils.AddrFromPort(node.Port)
+	addr := registry.Addr(node.Port)
 	conn := dialWithRetry(addr)
 	log.Println("connected to peer on", addr)
 

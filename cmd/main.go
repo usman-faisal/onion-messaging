@@ -12,7 +12,6 @@ import (
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
 	"usman-faisal/onion-messaging/internal/node"
 	"usman-faisal/onion-messaging/internal/registry"
-	utils "usman-faisal/onion-messaging/shared"
 
 	"github.com/flynn/noise"
 )
@@ -95,7 +94,7 @@ func main() {
 
 	var ln net.Listener
 	if listenPort != 0 {
-		ln, err = net.Listen("tcp", utils.AddrFromPort(listenPort))
+		ln, err = net.Listen("tcp", registry.Addr(listenPort))
 		if err != nil {
 			log.Fatalf("failed to listen on port %d: %v", listenPort, err)
 		}

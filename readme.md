@@ -67,7 +67,7 @@ The message type sits inside the encryption, so anything added to the message la
 - `internal/key-exchange/`: identity keys, the NK handshake, and encrypted sessions
 - `internal/registry/`: the `registry.json` phone book, plus picking nodes for a circuit
 - `internal/circuit/`: the table a relay will use to know where to forward each circuit
-- `shared/transport/`: cells, messages, and reading and writing them over a connection
+- `internal/transport/`: cells, messages, and reading and writing them over a connection
 
 ## What's next
 

@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
+	"strconv"
 	"sync"
 )
 
@@ -18,6 +20,10 @@ type Node struct {
 }
 
 var mu sync.Mutex
+
+func Addr(port int) string {
+	return net.JoinHostPort("localhost", strconv.Itoa(port))
+}
 
 func Load() (Registry, error) {
 	reg := Registry{}
