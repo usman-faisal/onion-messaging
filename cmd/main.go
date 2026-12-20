@@ -66,6 +66,9 @@ func main() {
 	} else {
 		identity, err = keyexchange.NewIdentity()
 	}
+	if err != nil {
+		log.Fatalf("failed to load identity: %v", err)
+	}
 
 	n := node.New(identity)
 
@@ -100,12 +103,12 @@ func main() {
 	}
 
 	if peerPort == 0 {
-		n.Serve(ln, registryNode)
+		n.Serve(ln)
 		return
 	}
 
 	if ln != nil {
-		go n.Serve(ln, registryNode)
+		go n.Serve(ln)
 	}
 
 	sess, err := n.Dial(registryNode)

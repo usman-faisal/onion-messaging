@@ -1,6 +1,7 @@
 package keyexchange
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,10 @@ import (
 )
 
 const KeysDir = "keys"
+
+func NewIdentity() (noise.DHKey, error) {
+	return suite.GenerateKeypair(rand.Reader)
+}
 
 func LoadOrCreateIdentity(port int) (noise.DHKey, error) {
 	path := filepath.Join(KeysDir, strconv.Itoa(port)+".key")

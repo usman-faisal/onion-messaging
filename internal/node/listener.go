@@ -7,10 +7,9 @@ import (
 	"net"
 
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
-	"usman-faisal/onion-messaging/internal/registry"
 )
 
-func (n *Node) Serve(ln net.Listener, node registry.Node) {
+func (n *Node) Serve(ln net.Listener) {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
@@ -21,14 +20,14 @@ func (n *Node) Serve(ln net.Listener, node registry.Node) {
 			continue
 		}
 
-		go n.handleInbound(conn, node)
+		go n.handleInbound(conn)
 	}
 }
 
-func (n *Node) handleInbound(conn net.Conn, node registry.Node) {
+func (n *Node) handleInbound(conn net.Conn) {
 	defer conn.Close()
 
-	sess, err := keyexchange.Respond(conn, n.identity, node)
+	sess, err := keyexchange.Respond(conn, n.identity)
 	if err != nil {
 		log.Printf("handshake with %s failed: %v", conn.RemoteAddr(), err)
 		return

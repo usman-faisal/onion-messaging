@@ -19,7 +19,7 @@ func (n *Node) Dial(node registry.Node) (*keyexchange.Session, error) {
 	conn := dialWithRetry(addr)
 	log.Println("connected to peer on", addr)
 
-	sess, err := keyexchange.InitiateHandshake(conn, n.identity, node)
+	sess, err := keyexchange.InitiateHandshake(conn, node.StaticPub)
 	if err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("handshake with peer on %s failed: %w", addr, err)
