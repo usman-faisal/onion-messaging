@@ -4,14 +4,15 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log"
 	"net"
 	"os"
 	"strconv"
+	"time"
 
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
 	"usman-faisal/onion-messaging/internal/node"
 	"usman-faisal/onion-messaging/internal/registry"
+	"usman-faisal/onion-messaging/internal/ui"
 	utils "usman-faisal/onion-messaging/shared"
 
 	"github.com/flynn/noise"
@@ -53,11 +54,36 @@ func parsePorts() (listenPort int, peerPort int, err error) {
 	return listenPort, peerPort, nil
 }
 
+func fatal(format string, args ...any) {
+	ui.EndPrompt()
+	ui.Error(format, args...)
+	os.Exit(1)
+}
+
+func waitForPeer(port int) registry.Node {
+	waiting := false
+	for {
+		pub, ok, err := registry.Lookup(port)
+		if err != nil {
+			fatal("couldn't read the registry: %v", err)
+		}
+		if ok {
+			return registry.Node{Port: port, StaticPub: pub}
+		}
+		if !waiting {
+			ui.Info("waiting for node %d to come online…", port)
+			waiting = true
+		}
+		time.Sleep(1 * time.Second)
+	}
+}
+
 func main() {
 	listenPort, peerPort, err := parsePorts()
 	if err != nil {
-		log.Printf("%v", err)
-		log.Fatalf("usage: %s [-listen <port>] [-peer <port>]", os.Args[0])
+		ui.Error("%v", err)
+		fmt.Printf("  usage: %s [-listen <port>] [-peer <port>]\n", os.Args[0])
+		os.Exit(2)
 	}
 
 	var identity noise.DHKey
@@ -67,29 +93,28 @@ func main() {
 		identity, err = keyexchange.NewIdentity()
 	}
 	if err != nil {
-		log.Fatalf("failed to load identity: %v", err)
+		fatal("couldn't load identity: %v", err)
 	}
 
 	n := node.New(identity)
 
+	fields := [][2]string{}
+	if listenPort != 0 {
+		fields = append(fields,
+			[2]string{"node", strconv.Itoa(listenPort)},
+			[2]string{"identity", ui.Fingerprint(identity.Public)},
+		)
+	} else {
+		fields = append(fields, [2]string{"node", "anonymous (dial only)"})
+	}
+	if peerPort != 0 {
+		fields = append(fields, [2]string{"talking to", "node " + strconv.Itoa(peerPort)})
+	}
+	ui.Header("onion-messaging", fields)
+
 	if listenPort != 0 {
 		if err := registry.Register(listenPort, identity.Public); err != nil {
-			log.Fatalf("failed to register port %d: %v", listenPort, err)
-		}
-	}
-
-	var registryNode registry.Node
-	if peerPort != 0 {
-		pub, ok, err := registry.Lookup(peerPort)
-		if err != nil {
-			log.Fatalf("failed to look up peer %d: %v", peerPort, err)
-		}
-		if !ok {
-			log.Fatalf("peer %d is not in the registry", peerPort)
-		}
-		registryNode = registry.Node{
-			Port:      peerPort,
-			StaticPub: pub,
+			fatal("couldn't register port %d: %v", listenPort, err)
 		}
 	}
 
@@ -97,12 +122,13 @@ func main() {
 	if listenPort != 0 {
 		ln, err = net.Listen("tcp", utils.AddrFromPort(listenPort))
 		if err != nil {
-			log.Fatalf("failed to listen on port %d: %v", listenPort, err)
+			fatal("couldn't listen on port %d: %v", listenPort, err)
 		}
-		log.Println("listening on port", listenPort)
+		ui.Info("listening on %s", utils.AddrFromPort(listenPort))
 	}
 
 	if peerPort == 0 {
+		ui.Info("waiting for messages · Ctrl+C to quit")
 		n.Serve(ln)
 		return
 	}
@@ -111,13 +137,17 @@ func main() {
 		go n.Serve(ln)
 	}
 
-	sess, err := n.Dial(registryNode)
+	sess, err := n.Dial(waitForPeer(peerPort))
 	if err != nil {
-		log.Fatal(err)
+		fatal("%v", err)
 	}
 	defer sess.Close()
 
+	ui.Info("type a message and press Enter · Ctrl+D to quit")
+	ui.Divider()
+
 	if err := node.SendLines(sess, os.Stdin); err != nil {
-		log.Printf("failed to read input: %v", err)
+		ui.Error("couldn't read input: %v", err)
 	}
+	ui.Info("bye")
 }

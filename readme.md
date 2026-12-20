@@ -6,25 +6,22 @@ Right now two nodes can find each other through a local registry, do a [Noise](h
 
 ## Run
 
-You need Go 1.27.2 or newer. Open two terminals in the project root.
-
-Start a node that listens on port 9000:
+You need Go 1.27.2 or newer. Open two terminals in the project root and start one node in each:
 
 ```bash
-go run ./cmd -listen 9000
+go run ./cmd -listen 9000 -peer 9001
 ```
-
-Then start a node that connects to it:
 
 ```bash
-go run ./cmd -peer 9000
+go run ./cmd -listen 9001 -peer 9000
 ```
 
-Type a message in the second terminal and press Enter. It shows up in the first one. Press Ctrl+D to stop sending.
+Each node listens on its own port and connects to the other one, so you get a two-way chat. It doesn't matter which one you start first: a node waits until the other shows up in the registry and starts answering. Type a message and press Enter. Press Ctrl+D to leave.
 
-You can also do both at once, for example `go run ./cmd -listen 9001 -peer 9000`. That node receives messages in the background while you type. It stops when you stop typing.
+You can also run just one side:
 
-Start the listener first. The node you dial has to be in the registry already, otherwise the dialer stops with "not in the registry".
+- `-listen 9000` only receives messages
+- `-peer 9000` only sends, and stays anonymous because it has no identity of its own
 
 ## How it works
 

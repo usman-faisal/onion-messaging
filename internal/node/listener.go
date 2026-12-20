@@ -3,10 +3,10 @@ package node
 import (
 	"errors"
 	"io"
-	"log"
 	"net"
 
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
+	"usman-faisal/onion-messaging/internal/ui"
 )
 
 func (n *Node) Serve(ln net.Listener) {
@@ -16,7 +16,7 @@ func (n *Node) Serve(ln net.Listener) {
 			if errors.Is(err, net.ErrClosed) {
 				return
 			}
-			log.Printf("failed to accept connection: %v", err)
+			ui.Error("couldn't accept a connection: %v", err)
 			continue
 		}
 
@@ -29,10 +29,11 @@ func (n *Node) handleInbound(conn net.Conn) {
 
 	sess, err := keyexchange.Respond(conn, n.identity)
 	if err != nil {
-		log.Printf("handshake with %s failed: %v", conn.RemoteAddr(), err)
+		ui.Warn("rejected a connection: handshake failed (%v)", err)
 		return
 	}
 
+	ui.Success("someone connected · they stay anonymous to you")
 	receiveLoop(sess)
 }
 
@@ -41,12 +42,12 @@ func receiveLoop(sess *keyexchange.Session) {
 		msg, err := sess.Recieve()
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				log.Println("peer disconnected")
+				ui.Info("peer left")
 			} else {
-				log.Printf("failed to receive message: %v", err)
+				ui.Error("lost the connection: %v", err)
 			}
 			return
 		}
-		log.Printf("Received: %s", msg.Message)
+		ui.Incoming(string(msg.Message))
 	}
 }
