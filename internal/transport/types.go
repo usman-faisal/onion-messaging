@@ -12,14 +12,13 @@ const (
 	MsgTransport
 
 	// means this message contains another cell
-	MsgCell
+	MsgExtend
 )
 
 type Command uint8
 
 const (
 	CmdHandshake Command = iota + 1
-	CmdHandshakeResp
 
 	CmdRelay
 )

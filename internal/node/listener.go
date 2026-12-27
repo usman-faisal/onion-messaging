@@ -2,11 +2,13 @@ package node
 
 import (
 	"errors"
-	"io"
 	"log"
 	"net"
 
+	"usman-faisal/onion-messaging/internal/circuit"
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
+	"usman-faisal/onion-messaging/internal/registry"
+	"usman-faisal/onion-messaging/internal/transport"
 )
 
 func (n *Node) Serve(ln net.Listener) {
@@ -24,29 +26,112 @@ func (n *Node) Serve(ln net.Listener) {
 	}
 }
 
-func (n *Node) handleInbound(conn net.Conn) {
-	defer conn.Close()
-
-	sess, err := keyexchange.Respond(conn, n.identity)
+func (n *Node) handleExtend(c *circuit.CircuitRoute, data []byte) error {
+	hsMsg, err := transport.UnwrapHandshakeMessage(data)
 	if err != nil {
-		log.Printf("handshake with %s failed: %v", conn.RemoteAddr(), err)
-		return
+		return err
 	}
 
-	receiveLoop(sess)
+	port := hsMsg.DestPort
+	next, err := net.Dial("tcp", registry.Addr(int(port)))
+	if err != nil {
+		return err
+	}
+
+	cid := keyexchange.GenCircuitID()
+	if err := keyexchange.WriteHandshake(next, cid, transport.MsgHandshakeInit, hsMsg.HsMsg); err != nil {
+		next.Close()
+		return err
+	}
+	_, reply, err := keyexchange.ReadHandshake(next, transport.MsgHandshakeResp)
+	if err != nil {
+		next.Close()
+		return err
+	}
+
+	c.Next = &circuit.CircuitKey{Conn: next, CircuitID: cid}
+	n.circuits.Append(c.Next, c)
+	go n.handleInbound(next)
+
+	return c.Session.Send(transport.Message{
+		MessageType: transport.MsgHandshakeResp,
+		Message:     reply,
+	}, transport.CmdRelay)
 }
 
-func receiveLoop(sess *keyexchange.Session) {
+func (n *Node) handleInbound(conn net.Conn) {
+	defer conn.Close()
 	for {
-		msg, err := sess.Recieve()
+		cell, err := transport.ReadFrame(conn)
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				log.Println("peer disconnected")
-			} else {
-				log.Printf("failed to receive message: %v", err)
-			}
+			log.Printf("something went wrong reading the frame %v", err)
 			return
 		}
-		log.Printf("Received: %s", msg.Message)
+		switch cell.C {
+		case transport.CmdRelay:
+			c := n.circuits.Lookup(&circuit.CircuitKey{Conn: conn, CircuitID: cell.CircuitID})
+			if c == nil {
+				log.Printf("unknown circuit %d", cell.CircuitID)
+				continue
+			}
+
+			targetKey := circuit.CircuitKey{Conn: conn, CircuitID: cell.CircuitID}
+
+			// came from next send backward
+			if c.Next != nil && *c.Next == targetKey {
+				if err := c.Session.Send(transport.Message{
+					MessageType: transport.MsgTransport,
+					Message:     cell.Payload,
+				}, transport.CmdRelay); err != nil {
+					log.Printf("relay backward: %v", err)
+					return
+				}
+				continue
+			}
+
+			// peel and then send forward
+			plaintext, err := c.Session.Decrypt(cell.Payload)
+			if err != nil {
+				log.Printf("failed to decrypt: %v", err)
+				return
+			}
+
+			m, err := transport.UnwrapMessage(plaintext)
+			if err != nil {
+				log.Printf("failed to unwrap message: %v", err)
+				return
+			}
+
+			switch m.MessageType {
+			case transport.MsgExtend:
+				if err := n.handleExtend(c, m.Message); err != nil {
+					log.Printf("failed to extend: %v", err)
+					return
+				}
+
+			case transport.MsgTransport:
+				if c.Next == nil {
+					log.Printf("received: %s", m.Message) // last hop
+					continue
+				}
+				if err := transport.WriteFrame(c.Next.Conn, &transport.Cell{
+					CircuitID: c.Next.CircuitID,
+					C:         transport.CmdRelay,
+					Payload:   m.Message,
+				}); err != nil {
+					log.Printf("relay forward: %v", err)
+					return
+				}
+			}
+		case transport.CmdHandshake:
+			sess, err := keyexchange.Respond(conn, n.identity, cell)
+			if err != nil {
+				log.Printf("handshake with %s failed: %v", conn.RemoteAddr(), err)
+				return
+			}
+			cKey := circuit.CircuitKey{Conn: conn, CircuitID: sess.CircuitID}
+			c := circuit.CircuitRoute{Session: sess}
+			n.circuits.Append(&cKey, &c)
+		}
 	}
 }

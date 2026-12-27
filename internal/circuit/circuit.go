@@ -2,8 +2,7 @@ package circuit
 
 import (
 	"net"
-
-	"github.com/flynn/noise"
+	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
 )
 
 type CircuitKey struct {
@@ -12,19 +11,22 @@ type CircuitKey struct {
 }
 
 type CircuitRoute struct {
-	NextConn     net.Conn
-	NextCiruitID uint16
+	Next *CircuitKey
 
-	Send *noise.CipherState
-	Recv *noise.CipherState
+	Session *keyexchange.Session
 }
 
-type CircuitMap map[CircuitKey]CircuitRoute
+type CircuitMap map[CircuitKey]*CircuitRoute
 
-func (cm *CircuitMap) Lookup(ck *CircuitKey) CircuitRoute {
+func NewCircuitMap() *CircuitMap {
+	cm := make(CircuitMap)
+	return &cm
+}
+
+func (cm *CircuitMap) Lookup(ck *CircuitKey) *CircuitRoute {
 	return (*cm)[*ck]
 }
 
 func (cm *CircuitMap) Append(ck *CircuitKey, cr *CircuitRoute) {
-	(*cm)[*ck] = *cr
+	(*cm)[*ck] = cr
 }

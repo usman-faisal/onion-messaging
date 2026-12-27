@@ -16,7 +16,7 @@ func GenCircuitID() uint16 {
 	return uint16(mathrand.Uint32())
 }
 
-func newHandshakeState(identity noise.DHKey, peerStatic []byte, initiator bool) (*noise.HandshakeState, error) {
+func NewHandshakeState(identity noise.DHKey, peerStatic []byte, initiator bool) (*noise.HandshakeState, error) {
 	return noise.NewHandshakeState(noise.Config{
 		CipherSuite:   suite,
 		Random:        rand.Reader,
@@ -28,7 +28,7 @@ func newHandshakeState(identity noise.DHKey, peerStatic []byte, initiator bool) 
 }
 
 func InitiateHandshake(conn net.Conn, peerStatic []byte) (*Session, error) {
-	hs, err := newHandshakeState(noise.DHKey{}, peerStatic, true)
+	hs, err := NewHandshakeState(noise.DHKey{}, peerStatic, true)
 	if err != nil {
 		return nil, fmt.Errorf("create handshake state: %w", err)
 	}
@@ -40,12 +40,12 @@ func InitiateHandshake(conn net.Conn, peerStatic []byte) (*Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("handshake msg 1: %w", err)
 	}
-	if err := writeHandshake(conn, circID, transport.MsgHandshakeInit, msg); err != nil {
+	if err := WriteHandshake(conn, circID, transport.MsgHandshakeInit, msg); err != nil {
 		return nil, fmt.Errorf("send handshake msg 1: %w", err)
 	}
 
 	// handshake # 2
-	frame, hm, err := readHandshake(conn, transport.MsgHandshakeResp)
+	frame, hm, err := ReadHandshake(conn, transport.MsgHandshakeResp)
 	if err != nil {
 		return nil, fmt.Errorf("read handshake msg 2: %w", err)
 	}
@@ -61,18 +61,21 @@ func InitiateHandshake(conn net.Conn, peerStatic []byte) (*Session, error) {
 	return &Session{conn: conn, send: cs1, recv: cs2, CircuitID: circID, PeerStatic: peerStatic}, nil
 }
 
-func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
-	hs, err := newHandshakeState(identity, nil, false)
+func Respond(conn net.Conn, identity noise.DHKey, cell transport.Cell) (*Session, error) {
+	hs, err := NewHandshakeState(identity, nil, false)
 	if err != nil {
 		return nil, fmt.Errorf("create handshake state: %w", err)
 	}
 
 	// handshake # 1
-	frame, hm, err := readHandshake(conn, transport.MsgHandshakeInit)
+	m, err := transport.UnwrapMessage(cell.Payload)
 	if err != nil {
-		return nil, fmt.Errorf("read handshake msg 1: %w", err)
+		return nil, fmt.Errorf("unwrap handshake msg 1: %w", err)
 	}
-	if _, _, _, err := hs.ReadMessage(nil, hm); err != nil {
+	if m.MessageType != transport.MsgHandshakeInit {
+		return nil, fmt.Errorf("expected handshake init, got type %d", m.MessageType)
+	}
+	if _, _, _, err := hs.ReadMessage(nil, m.Message); err != nil {
 		return nil, fmt.Errorf("handshake msg 1: %w", err)
 	}
 
@@ -81,7 +84,7 @@ func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("handshake msg 2: %w", err)
 	}
-	if err := writeHandshake(conn, frame.CircuitID, transport.MsgHandshakeResp, msg); err != nil {
+	if err := WriteHandshake(conn, cell.CircuitID, transport.MsgHandshakeResp, msg); err != nil {
 		return nil, fmt.Errorf("send handshake msg 2: %w", err)
 	}
 
@@ -89,11 +92,11 @@ func Respond(conn net.Conn, identity noise.DHKey) (*Session, error) {
 		conn:      conn,
 		send:      cs2,
 		recv:      cs1,
-		CircuitID: frame.CircuitID,
+		CircuitID: cell.CircuitID,
 	}, nil
 }
 
-func writeHandshake(conn net.Conn, circID uint16, msgType transport.MessageType, msg []byte) error {
+func WriteHandshake(conn net.Conn, circID uint16, msgType transport.MessageType, msg []byte) error {
 	payload, err := transport.WrapMessage(msg, msgType)
 	if err != nil {
 		return err
@@ -106,7 +109,7 @@ func writeHandshake(conn net.Conn, circID uint16, msgType transport.MessageType,
 	})
 }
 
-func readHandshake(conn net.Conn, want transport.MessageType) (transport.Cell, []byte, error) {
+func ReadHandshake(conn net.Conn, want transport.MessageType) (transport.Cell, []byte, error) {
 	cell, err := transport.ReadFrame(conn)
 	if err != nil {
 		return transport.Cell{}, nil, err

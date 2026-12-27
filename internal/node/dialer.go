@@ -39,11 +39,16 @@ func dialWithRetry(addr string) net.Conn {
 	}
 }
 
-func SendLines(sess *keyexchange.Session, r io.Reader) error {
+func SendLines(sess *keyexchange.Session, hops []hop, r io.Reader) error {
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		b := []byte(scanner.Text() + "\n")
-		if err := sess.Send(transport.Message{MessageType: transport.MsgTransport, Message: b}); err != nil {
+		m, err := transport.WrapMessage(b, transport.MsgTransport)
+		if err != nil {
+			return err
+		}
+		msg := buildMsg(m, hops, transport.MsgTransport, len(hops)-1)
+		if err := sess.SendBytes(msg, transport.CmdRelay); err != nil {
 			log.Printf("failed to send message: %v", err)
 		}
 	}
