@@ -77,21 +77,6 @@ func main() {
 		}
 	}
 
-	var registryNode registry.Node
-	if peerPort != 0 {
-		pub, ok, err := registry.Lookup(peerPort)
-		if err != nil {
-			log.Fatalf("failed to look up peer %d: %v", peerPort, err)
-		}
-		if !ok {
-			log.Fatalf("peer %d is not in the registry", peerPort)
-		}
-		registryNode = registry.Node{
-			Port:      peerPort,
-			StaticPub: pub,
-		}
-	}
-
 	var ln net.Listener
 	if listenPort != 0 {
 		ln, err = net.Listen("tcp", registry.Addr(listenPort))
@@ -110,13 +95,20 @@ func main() {
 		go n.Serve(ln)
 	}
 
-	sess, err := n.Dial(registryNode)
-	if err != nil {
-		log.Fatal(err)
+	peerPubKey, ok, _ := registry.Lookup(peerPort)
+	if !ok {
+		log.Fatalf("could not find peer")
+		return
 	}
-	defer sess.Close()
+	targetNode := registry.Node{Port: peerPort, StaticPub: peerPubKey}
 
-	if err := node.SendLines(sess, os.Stdin); err != nil {
-		log.Printf("failed to read input: %v", err)
+	// circuit only 3 nodes guard, middle and exit
+	registryNodes, err := registry.BuildCircuit(listenPort, peerPort)
+
+	if err != nil {
+		log.Fatalf("something went wrong building the circuit %err", err)
+		return
 	}
+
+	node.RunClient(n, append(registryNodes, targetNode))
 }

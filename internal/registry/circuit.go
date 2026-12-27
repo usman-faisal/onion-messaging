@@ -7,7 +7,7 @@ import (
 
 const CircuitLength = 3
 
-func BuildCircuit(selfPort int) ([]Node, error) {
+func BuildCircuit(selfPort, peerPort int) ([]Node, error) {
 	reg, err := Load()
 	if err != nil {
 		return nil, err
@@ -15,7 +15,7 @@ func BuildCircuit(selfPort int) ([]Node, error) {
 
 	candidates := make([]Node, 0, len(reg))
 	for port, pub := range reg {
-		if port == selfPort {
+		if port == selfPort || port == peerPort {
 			continue
 		}
 		candidates = append(candidates, Node{Port: port, StaticPub: pub})
