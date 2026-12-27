@@ -84,15 +84,11 @@ func (s *Session) RecieveBytes() ([]byte, error) {
 	return plaintext, nil
 }
 
-func (s *Session) Decrypt(ct []byte) []byte {
-	plaintext, _ := s.recv.Decrypt(nil, nil, ct)
-
-	return plaintext
+func (s *Session) Decrypt(ct []byte) ([]byte, error) {
+	return s.recv.Decrypt(nil, nil, ct)
 }
-func (s *Session) Encrypt(plaintext []byte) []byte {
-	ct, _ := s.recv.Encrypt(nil, nil, plaintext)
-
-	return ct
+func (s *Session) Encrypt(plaintext []byte) ([]byte, error) {
+	return s.recv.Encrypt(nil, nil, plaintext)
 }
 
 func (s *Session) Close() error {

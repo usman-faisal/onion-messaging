@@ -95,7 +95,10 @@ func main() {
 		go n.Serve(ln)
 	}
 
-	peerPubKey, ok, _ := registry.Lookup(peerPort)
+	peerPubKey, ok, err := registry.Lookup(peerPort)
+	if err != nil {
+		log.Fatalf("failed to look up peer: %v", err)
+	}
 	if !ok {
 		log.Fatalf("could not find peer")
 		return
@@ -106,7 +109,7 @@ func main() {
 	registryNodes, err := registry.BuildCircuit(listenPort, peerPort)
 
 	if err != nil {
-		log.Fatalf("something went wrong building the circuit %err", err)
+		log.Fatalf("something went wrong building the circuit %v", err)
 		return
 	}
 

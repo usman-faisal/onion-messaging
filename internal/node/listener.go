@@ -64,7 +64,7 @@ func (n *Node) handleInbound(conn net.Conn) {
 	for {
 		cell, err := transport.ReadFrame(conn)
 		if err != nil {
-			log.Printf("something went wrong reading the frame %e", err)
+			log.Printf("something went wrong reading the frame %v", err)
 			return
 		}
 		switch cell.C {
@@ -79,21 +79,35 @@ func (n *Node) handleInbound(conn net.Conn) {
 
 			// came from next send backward
 			if c.Next != nil && *c.Next == targetKey {
-				c.Session.Send(transport.Message{
+				if err := c.Session.Send(transport.Message{
 					MessageType: transport.MsgTransport,
 					Message:     cell.Payload,
-				}, transport.CmdRelay)
+				}, transport.CmdRelay); err != nil {
+					log.Printf("relay backward: %v", err)
+					return
+				}
 				continue
 			}
 
 			// peel and then send forward
-			plaintext := c.Session.Decrypt(cell.Payload)
+			plaintext, err := c.Session.Decrypt(cell.Payload)
+			if err != nil {
+				log.Printf("failed to decrypt: %v", err)
+				return
+			}
 
-			m, _ := transport.UnwrapMessage(plaintext)
+			m, err := transport.UnwrapMessage(plaintext)
+			if err != nil {
+				log.Printf("failed to unwrap message: %v", err)
+				return
+			}
 
 			switch m.MessageType {
 			case transport.MsgExtend:
-				n.handleExtend(c, m.Message)
+				if err := n.handleExtend(c, m.Message); err != nil {
+					log.Printf("failed to extend: %v", err)
+					return
+				}
 
 			case transport.MsgTransport:
 				if c.Next == nil {

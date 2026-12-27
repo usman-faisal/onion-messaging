@@ -67,10 +67,16 @@ func buildHandshake(sess *keyexchange.Session, nodes []registry.Node) []hop {
 			log.Fatal(err)
 		}
 
-		m, _ := sess.RecieveBytes()
+		m, err := sess.RecieveBytes()
+		if err != nil {
+			log.Fatal(err)
+		}
 		reply := peelMsg(m, hops, 0)
 
-		_, send, recv, _ := hs.ReadMessage(nil, reply)
+		_, send, recv, err := hs.ReadMessage(nil, reply)
+		if err != nil {
+			log.Fatal(err)
+		}
 
 		hops = append(hops, hop{send: send, recv: recv})
 	}
