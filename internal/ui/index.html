@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onion Messaging: under the hood</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f5f4, #131817);
+  --panel: light-dark(#ffffff, #1b2221);
+  --ink: light-dark(#17201e, #e4ebe9);
+  --dim: light-dark(#5b6764, #94a3a0);
+  --line: light-dark(#d5dcda, #303a38);
+  --hover: light-dark(#edf1f0, #232c2a);
+  --client: light-dark(#4b5855, #a3b1ae);
+  --guard: light-dark(#b45309, #e79a45);
+  --middle: light-dark(#0f766e, #3fb8ab);
+  --exit: light-dark(#1d5fc4, #74a7f2);
+  --target: light-dark(#b0215a, #ef7dab);
+  --idle: light-dark(#7b8683, #7b8a87);
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+h1, h2, h3, p { margin: 0; }
+button, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+button:hover:not(:disabled) { background: var(--hover); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--exit); outline-offset: 2px; }
+.mono { font-family: var(--mono); font-size: 12px; }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+h1 { font-size: 16px; font-weight: 650; margin-right: auto; }
+#play { min-width: 76px; }
+#pos { color: var(--dim); min-width: 118px; text-align: right; font-variant-numeric: tabular-nums; }
+#conn { color: var(--dim); }
+#conn.off { color: var(--target); }
+
+#stage { overflow-x: auto; padding: 12px 20px 16px; }
+#inner { min-width: 900px; }
+#lane { position: relative; height: 104px; }
+#wire { position: absolute; top: 50%; height: 2px; background: var(--line); }
+.stop { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--bg); border: 3px solid var(--c); }
+#packet { position: absolute; top: 50%; transform: translate(-50%, -50%); transition: opacity .15s; }
+#packet .ring { border-radius: 50%; padding: 7px; background: var(--c); border: 1px solid var(--bg); }
+#packet .core { width: 16px; height: 16px; border-radius: 50%; background: var(--ink); border: 3px solid var(--panel); }
+#cards { display: grid; gap: 12px; }
+.card { --c: var(--idle); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.card.active { border-color: var(--c); box-shadow: 0 0 0 1px var(--c); }
+.card h2 { font-size: 14px; display: flex; justify-content: space-between; gap: 8px; }
+.card h2 span:first-child { color: var(--c); }
+.card h2 .mono { color: var(--dim); font-weight: 400; }
+.card .now { min-height: 5.8em; padding: 6px 0; overflow-wrap: anywhere; }
+.card h3 { font-size: 12px; font-weight: 600; color: var(--dim); border-top: 1px solid var(--line); padding-top: 6px; }
+.card .rows { min-height: 6.2em; max-height: 9em; overflow-y: auto; }
+.card .closed { color: var(--dim); text-decoration: line-through; }
+.none { color: var(--dim); }
+#idle { color: var(--dim); padding-top: 10px; min-height: 30px; }
+
+main { flex: 1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; padding: 0 20px 20px; min-height: 340px; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; min-width: 0; display: flex; flex-direction: column; }
+.bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.bar h2 { font-size: 14px; margin-right: auto; }
+.bar select { padding: 2px 6px; }
+.scroll { flex: 1 1 0; min-height: 280px; overflow-y: auto; position: relative; }
+.group { position: sticky; top: 0; background: var(--hover); padding: 4px 12px; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.row { display: grid; grid-template-columns: 40px 112px 1fr; gap: 8px; width: 100%; text-align: left; padding: 3px 12px; border: 0; border-radius: 0; background: none; }
+.row .n { color: var(--dim); font-variant-numeric: tabular-nums; }
+.row .who { color: var(--c); font-weight: 600; }
+.row span { overflow-wrap: anywhere; }
+.row.future { opacity: .45; }
+.row.cur { background: var(--hover); box-shadow: inset 3px 0 var(--c); }
+.hide { display: none; }
+#detail { padding: 12px; }
+#detail h3 { font-size: 15px; overflow-wrap: anywhere; }
+#detail p { margin: 6px 0 12px; max-width: 65ch; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; margin: 0; }
+dt { color: var(--dim); }
+dd { margin: 0; font-family: var(--mono); font-size: 12px; line-height: 20px; overflow-wrap: anywhere; }
+pre { font: 12px/1.6 var(--mono); white-space: pre-wrap; margin: 0; }
+#empty { max-width: 640px; margin: 48px auto; padding: 0 20px; }
+#empty pre { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 8px 0 20px; overflow-x: auto; white-space: pre; }
+@media (max-width: 800px) { main { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Onion Messaging: under the hood</h1>
+  <span id="conn" role="status">Connecting</span>
+  <span id="pos"></span>
+  <button id="back">Back</button>
+  <button id="play">Pause</button>
+  <button id="next">Next</button>
+  <button id="latest">Skip to latest</button>
+  <label>Speed <select id="speed">
+    <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="5">5×</option>
+  </select></label>
+</header>
+
+<div id="empty">
+  <h2>Waiting for nodes</h2>
+  <p>Start four nodes with tracing on:</p>
+  <pre id="cmd1"></pre>
+  <p>Then start a client in another terminal and type a message:</p>
+  <pre id="cmd2"></pre>
+</div>
+
+<div id="stage" class="hide"><div id="inner">
+  <div id="lane"><div id="wire"></div><div id="stops"></div><div id="packet" style="opacity:0"></div></div>
+  <div id="cards"></div>
+  <div id="idle"></div>
+</div></div>
+
+<main id="main" class="hide">
+  <section>
+    <div class="bar"><h2>Every step</h2><label>Show <select id="filter"><option value="">all nodes</option></select></label></div>
+    <div class="scroll" id="log"></div>
+  </section>
+  <section>
+    <div class="bar"><h2>This step</h2></div>
+    <div class="scroll" id="detail"></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+const ROLES = ['client', 'guard', 'middle', 'exit', 'target'];
+const portOf = addr => addr ? addr.slice(addr.lastIndexOf(':') + 1) : '';
+const visible = s => s.replace(/[\x00-\x1f\x7f]/g, c => c === '\n' ? '\\n' : '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+
+const newState = () => ({ nodes: new Map(), path: [], owner: new Map(), keys: new Map(), layers: new Map() });
+
+function nodeOf(s, id) {
+  if (!s.nodes.has(id)) s.nodes.set(id, { id, now: '', circuits: [], shared: [] });
+  return s.nodes.get(id);
+}
+const roleOf = (s, id) => {
+  const i = s.path.indexOf(id);
+  return i >= 0 ? ROLES[i] : id.startsWith('client') ? 'client' : 'idle';
+};
+function nameOf(s, id) {
+  if (!id) return 'unknown node';
+  const r = roleOf(s, id);
+  if (r === 'client') return 'Client';
+  return (r === 'idle' ? 'Node' : r[0].toUpperCase() + r.slice(1)) + ' ' + id;
+}
+function apply(s, e) {
+  const me = e.node;
+  if (e.kind === 'start') s.nodes.delete(me);
+  const n = nodeOf(s, me);
+  const peer = s.owner.get(portOf(e.remote));
+  const P = nameOf(s, peer);
+  const keyNode = e.key ? s.keys.get(e.key) : me;
+  const K = nameOf(s, keyNode);
+  const isClient = roleOf(s, me) === 'client';
+  const conn = e.local + '|' + e.remote;
+  const destName = nameOf(s, String(e.dest));
+  let title = e.kind, why = '', pkt = null, group = null;
+
+  switch (e.kind) {
+  case 'start':
+    if (e.dest) s.owner.set(String(e.dest), me);
+    s.keys.set(e.key, me);
+    title = 'Process started';
+    why = e.dest ? 'Loaded its identity key. The public half goes in registry.json so clients can find this node.'
+                 : 'A client that only sends. It has a throwaway identity and does not add itself to the registry.';
+    break;
+  case 'path':
+    s.path = [me, ...e.path.map(h => String(h.port))];
+    for (const h of e.path) { nodeOf(s, String(h.port)); s.keys.set(h.key, String(h.port)); s.owner.set(String(h.port), String(h.port)); }
+    n.shared = [];
+    title = 'Picked route: ' + e.path.map(h => h.port).join(' → ');
+    why = 'Three random relays from the registry, then the target. Only the client knows this whole list.';
+    group = 'Client picks a route';
+    break;
+  case 'dial':
+    s.owner.set(portOf(e.local), me);
+    title = 'Opened TCP connection to ' + destName;
+    why = isClient ? 'This is the only node the client ever connects to directly.'
+                   : 'It was asked to extend the circuit, so it connects to the next node on behalf of whoever is behind it.';
+    break;
+  case 'accept':
+    title = 'Accepted TCP connection from port ' + portOf(e.remote);
+    why = 'All this node learns is the address of whoever connected. It cannot tell a client from another relay.';
+    break;
+  case 'handshake':
+    title = 'Started key exchange with ' + K;
+    why = 'Generated a fresh one-time key and mixed it with this node’s public key from the registry (Noise NK). Only the real node can complete it.';
+    group = 'Client sets up keys with ' + K;
+    pkt = { at: me, layers: [] };
+    break;
+  case 'session':
+    if (isClient) {
+      n.shared.push(keyNode);
+      title = 'Now shares secret keys with ' + K;
+      why = 'The reply checked out. The client can now add and remove encryption layers for this node.';
+    } else {
+      n.circuits.push({ id: e.circuit, conn });
+      title = `Created session keys for circuit #${e.circuit}`;
+      why = 'It answered the handshake and now shares keys with someone, but has no idea who. NK never reveals the client’s identity.';
+    }
+    break;
+  case 'encrypt': {
+    const before = s.layers.get(e.in) || [];
+    const layers = [keyNode, ...before];
+    s.layers.set(e.out, layers);
+    title = isClient ? `Added encryption layer for ${K}` : 'Added its own encryption layer';
+    why = isClient ? `Only ${K} can remove this layer. Layers go on in reverse order, so the guard’s ends up outermost.`
+                   : 'On the way back, each relay adds a layer. The client holds all the keys and removes them.';
+    why += ` The label sealed inside says “${e.msg}”.`;
+    pkt = { at: me, before, layers };
+    break;
+  }
+  case 'decrypt': {
+    const before = s.layers.get(e.in) || [];
+    const layers = before.slice(1);
+    s.layers.set(e.out, layers);
+    title = isClient ? `Removed the layer added by ${K}` : `Removed its layer, found “${e.msg}”`;
+    why = layers.length
+      ? `What’s inside is still encrypted ${layers.length} more time${layers.length > 1 ? 's' : ''}. ${isClient ? '' : 'This node cannot read further.'}`
+      : 'That was the last layer. The contents are now readable here.';
+    pkt = { at: me, before, layers };
+    break;
+  }
+  case 'send': {
+    const layers = s.layers.get(e.out) || [];
+    title = `Sent ${e.cmd} cell to ${P}`;
+    why = `${e.outSize} bytes labelled circuit #${e.circuit}. ` + (layers.length
+      ? `Anyone watching the wire sees only the length, circuit ID and command. The payload has ${layers.length} encryption layer${layers.length > 1 ? 's' : ''}.`
+      : 'Handshake cells carry public one-time keys, so they have no encryption layers yet.');
+    pkt = { from: me, at: peer, layers };
+    break;
+  }
+  case 'recv': {
+    const layers = s.layers.get(e.out) || [];
+    title = `Received ${e.cmd} cell on circuit #${e.circuit}`;
+    why = `It came from ${P}, though the node itself only sees port ${portOf(e.remote)}. ` +
+      (e.cmd === 'relay' ? 'Next it uses the connection and circuit ID to find the matching keys.' : 'It carries one side of a key exchange.');
+    pkt = { at: me, layers };
+    break;
+  }
+  case 'extend':
+    title = `Told to extend circuit #${e.circuit} to port ${e.dest}`;
+    why = 'The instruction was hidden inside the encryption. It includes a handshake message that this node passes on without being able to use it.';
+    pkt = { at: me, layers: [] };
+    break;
+  case 'route': {
+    const c = n.circuits.findLast(c => c.id === e.circuit && !c.nextConn);
+    if (c) Object.assign(c, { next: e.next, nextConn: conn, nextPort: e.dest });
+    title = `Saved route: #${e.circuit} ↔ #${e.next}`;
+    why = `From now on, cells on #${e.circuit} go out to port ${e.dest} as #${e.next}, and replies come back the other way. Each link has its own ID, so comparing IDs on two links reveals nothing.`;
+    break;
+  }
+  case 'forward':
+    title = `Looked up route: #${e.circuit} → #${e.next}`;
+    why = 'Its routing table has a next node for this circuit, so it passes on what’s left after removing its layer.';
+    break;
+  case 'backward':
+    title = `Looked up route back: #${e.circuit} → #${e.next}`;
+    why = 'This cell came from the next node, so it’s a reply heading to the client. It can’t read it, only wrap it and pass it back.';
+    break;
+  case 'typed':
+    title = `You typed “${visible(e.text || '')}”`;
+    why = 'The plain text exists only here and at the target. Next it gets wrapped once for every node on the route.';
+    group = `Message: “${visible(e.text || '')}”`;
+    pkt = { at: me, layers: [] };
+    break;
+  case 'deliver':
+    title = `Read the message: “${visible(e.text || '')}”`;
+    why = 'There is no next node for this circuit, so this is the destination. It can read the text but only knows the exit relay delivered it.';
+    pkt = { at: me, layers: [] };
+    break;
+  case 'close':
+    for (const c of n.circuits) if (c.conn === conn || c.nextConn === conn) c.closed = true;
+    title = `Closed connection with ${P}`;
+    why = 'The connection ended. Other nodes on the circuit are not told, so they may keep theirs open.';
+    break;
+  case 'log':
+    title = 'Log: ' + visible((e.text || '').trim().replace(/^\S+ \S+ /, ''));
+    why = 'A line this process printed to its terminal.';
+    break;
+  }
+  if (e.kind !== 'log') n.now = title;
+  return { title, why, pkt, group, who: nameOf(s, me), role: roleOf(s, me), peer: e.remote ? P : '' };
+}
+
+let events = [], info = [], rows = [];
+let master = newState();
+let view = newState();
+let cursor = 0, playing = true, timer = null, lastPkt = null, anims = [];
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const speed = () => Number($('speed').value);
+const PACE = { send: 1100, encrypt: 900, decrypt: 1000, deliver: 1800, typed: 1200, path: 1600, log: 250 };
+const pace = e => (PACE[e.kind] || 800) / speed();
+
+function goTo(n, animate) {
+  clearTimeout(timer); timer = null;
+  n = Math.max(0, Math.min(n, events.length));
+  if (n < cursor) { view = newState(); cursor = 0; lastPkt = null; }
+  while (cursor < n) {
+    apply(view, events[cursor]);
+    const p = info[cursor].pkt;
+    if (p) lastPkt = p;
+    else if (lastPkt && lastPkt.at !== events[cursor].node) lastPkt = null;
+    cursor++;
+  }
+  render(animate);
+  schedule();
+}
+function schedule() {
+  if (!playing || timer || cursor >= events.length) return;
+  const wait = cursor ? pace(events[cursor - 1]) : 0;
+  timer = setTimeout(() => { timer = null; goTo(cursor + 1, true); }, wait);
+}
+function setPlaying(p) {
+  playing = p;
+  $('play').textContent = p ? 'Pause' : 'Play';
+  if (p) schedule(); else { clearTimeout(timer); timer = null; }
+}
+
+function columns() {
+  if (view.path.length) return view.path;
+  return [...view.nodes.keys()].sort((a, b) => b.startsWith('client') - a.startsWith('client') || a.localeCompare(b, undefined, { numeric: true }));
+}
+
+function render(animate) {
+  const cur = events[cursor - 1], inf = info[cursor - 1];
+  const cols = columns();
+  renderNodes(cols, cur);
+  renderPacket(cols, cur, animate);
+  renderPos();
+  rows.forEach((r, i) => { r.classList.toggle('future', i >= cursor); r.classList.toggle('cur', i === cursor - 1); });
+  const row = rows[cursor - 1], log = $('log');
+  if (row && !row.classList.contains('hide')) {
+    const top = row.offsetTop;
+    if (top < log.scrollTop + 32 || top + row.offsetHeight > log.scrollTop + log.clientHeight) log.scrollTop = top - log.clientHeight / 2;
+  }
+  renderDetail(cur, inf);
+}
+
+function renderPos() {
+  $('pos').textContent = `Step ${cursor} of ${events.length}`;
+  $('back').disabled = cursor <= 1;
+  $('next').disabled = $('latest').disabled = cursor >= events.length;
+}
+
+function renderNodes(cols, cur) {
+  const x = i => (i + .5) / cols.length * 100;
+  $('wire').style.left = x(0) + '%';
+  $('wire').style.right = x(0) + '%';
+  $('cards').style.gridTemplateColumns = `repeat(${cols.length}, minmax(0, 1fr))`;
+  $('stops').replaceChildren(...cols.map((id, i) => {
+    const d = el('div', 'stop');
+    d.style.left = x(i) + '%';
+    d.style.setProperty('--c', `var(--${roleOf(view, id)})`);
+    return d;
+  }));
+  $('cards').replaceChildren(...cols.map(id => {
+    const n = nodeOf(view, id), role = roleOf(view, id);
+    const card = el('div', 'card' + (cur && cur.node === id ? ' active' : ''));
+    card.style.setProperty('--c', `var(--${role})`);
+    const h = el('h2');
+    h.append(el('span', '', role === 'idle' ? 'Node' : role[0].toUpperCase() + role.slice(1)), el('span', 'mono', id.startsWith('client') ? '' : id));
+    card.append(h, el('div', 'now', n.now || 'Nothing yet'));
+    const list = el('div', 'rows mono');
+    if (role === 'client') {
+      card.append(el('h3', '', 'Shares keys with'));
+      for (const k of n.shared) list.append(el('div', '', nameOf(view, k)));
+    } else {
+      card.append(el('h3', '', 'Routing table'));
+      for (const c of [...n.circuits].reverse()) {
+        const d = el('div', c.closed ? 'closed' : '', `#${c.id} ` + (c.nextConn ? `↔ #${c.next} at ${c.nextPort}` : '(ends here)'));
+        if (c.closed) d.title = 'A connection on this circuit has closed';
+        list.append(d);
+      }
+    }
+    if (!list.children.length) list.append(el('div', 'none', 'Empty'));
+    card.append(list);
+    return card;
+  }));
+  const rest = [...view.nodes.keys()].filter(id => !cols.includes(id) && !id.startsWith('client'));
+  $('idle').textContent = rest.length ? 'Not on this route: ' + rest.join(', ') : '';
+}
+
+function drawOnion(layers) {
+  let n = el('div', 'core');
+  for (const id of [...layers].reverse()) {
+    const r = el('div', 'ring');
+    r.style.setProperty('--c', `var(--${roleOf(view, id)})`);
+    r.append(n);
+    n = r;
+  }
+  $('packet').replaceChildren(n);
+}
+
+function renderPacket(cols, cur, animate) {
+  anims.forEach(a => a.cancel()); anims = [];
+  const box = $('packet'), p = lastPkt;
+  const at = p ? cols.indexOf(p.at) : -1;
+  if (at < 0) { box.style.opacity = 0; return; }
+  const x = i => (i + .5) / cols.length * 100 + '%';
+  box.style.opacity = 1;
+  box.style.left = x(at);
+  drawOnion(p.layers);
+  if (!animate || still.matches || !cur || info[cursor - 1].pkt !== p) return;
+  const ms = pace(cur) * .8, from = cols.indexOf(p.from);
+  if (from >= 0) {
+    anims.push(box.animate([{ left: x(from) }, { left: x(at) }], { duration: ms, easing: 'ease-in-out' }));
+  } else if (p.before && p.before.length !== p.layers.length) {
+    const adding = p.layers.length > p.before.length;
+    if (!adding) drawOnion(p.before);
+    const small = { transform: 'scale(1)', opacity: 1 }, big = { transform: 'scale(1.5)', opacity: 0 };
+    const ring = box.firstChild;
+    const a = ring.animate(adding ? [big, small] : [small, big], { duration: ms * .6, easing: 'ease-out' });
+    if (!adding) a.onfinish = () => drawOnion(p.layers);
+    anims.push(a);
+  }
+}
+
+function renderDetail(e, inf) {
+  const box = $('detail');
+  if (!e) { box.replaceChildren(); return; }
+  const dl = el('dl');
+  const add = (k, v) => { if (v !== undefined && v !== '') dl.append(el('dt', '', k), el('dd', '', v)); };
+  add('Node', inf.who);
+  if (e.remote) { add('Connection', `${e.local} ↔ ${e.remote}`); if (inf.peer) add('Other end', inf.peer); }
+  if (['send', 'recv', 'extend', 'route', 'forward', 'backward', 'deliver'].includes(e.kind) || (e.kind === 'session' && e.circuit)) add('Circuit ID', '#' + e.circuit);
+  if (['route', 'forward', 'backward'].includes(e.kind)) add('Maps to', '#' + e.next);
+  add('Command', e.cmd);
+  add('Message type', e.msg);
+  if (e.in) { add('Bytes in', `${e.inSize}  (fingerprint ${e.in})`); add('Bytes out', `${e.outSize || 0}  (fingerprint ${e.out})`); }
+  else if (e.out) add('Payload', `${e.outSize || 0} bytes  (fingerprint ${e.out})`);
+  if (inf.pkt) add('Layers left', inf.pkt.layers.map(id => nameOf(master, id)).join(' › ') || 'none');
+  add('Public key', e.key && e.key + ' (fingerprint)');
+  if (e.text) add('Text', visible(e.text));
+  if (e.hex) {
+    const d = el('dd'), pre = el('pre', '', e.hex.match(/../g).join(' ') + (e.outSize > e.hex.length / 2 ? ' …' : ''));
+    d.append(pre);
+    dl.append(el('dt', '', 'Raw bytes'), d);
+  }
+  box.replaceChildren(el('h3', '', inf.title), el('p', '', inf.why), dl);
+}
+
+function applyFilter() {
+  const f = $('filter').value;
+  rows.forEach((r, i) => r.classList.toggle('hide', !!f && events[i].node !== f));
+}
+
+function ingest(e) {
+  const inf = apply(master, e), i = events.length;
+  events.push(e); info.push(inf);
+  if (inf.group) $('log').append(el('div', 'group', inf.group));
+  const row = el('button', 'row future');
+  row.style.setProperty('--c', `var(--${inf.role})`);
+  row.append(el('span', 'n', i + 1), el('span', 'who', inf.who), el('span', '', inf.title));
+  row.onclick = () => { setPlaying(false); goTo(i + 1, true); };
+  const f = $('filter');
+  if (![...f.options].some(o => o.value === e.node)) f.add(new Option(e.node, e.node));
+  if (f.value && f.value !== e.node) row.classList.add('hide');
+  $('log').append(row); rows.push(row);
+  if (i === 0) for (const [id, hide] of [['empty', true], ['stage', false], ['main', false]]) $(id).classList.toggle('hide', hide);
+  renderPos();
+  schedule();
+}
+
+function reset() {
+  clearTimeout(timer); timer = null;
+  events = []; info = []; rows = []; master = newState(); view = newState(); cursor = 0; lastPkt = null;
+  $('log').replaceChildren();
+  $('filter').length = 1;
+  $('empty').classList.remove('hide'); $('stage').classList.add('hide'); $('main').classList.add('hide');
+  renderPos();
+}
+
+const source = new EventSource('/events');
+source.onopen = () => { reset(); $('conn').textContent = 'Live'; $('conn').className = ''; };
+source.onerror = () => { $('conn').textContent = 'Visualizer stopped, retrying'; $('conn').className = 'off'; };
+source.onmessage = m => ingest(JSON.parse(m.data));
+
+$('play').onclick = () => setPlaying(!playing);
+$('back').onclick = () => { setPlaying(false); goTo(cursor - 1, false); };
+$('next').onclick = () => { setPlaying(false); goTo(cursor + 1, true); };
+$('latest').onclick = () => goTo(events.length, false);
+$('filter').onchange = applyFilter;
+document.addEventListener('keydown', ev => {
+  if (ev.target.closest('select') || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.key === 'ArrowLeft') $('back').click();
+  else if (ev.key === 'ArrowRight') $('next').click();
+  else if (ev.key === ' ' && !ev.target.closest('button')) { ev.preventDefault(); $('play').click(); }
+});
+
+$('cmd1').textContent = `rm -f registry.json\n(for p in 9001 9002 9003 9004; do ./onion -listen $p -trace ${location.port} & sleep 1; done; wait)`;
+$('cmd2').textContent = `./onion -peer 9004 -trace ${location.port}`;
+renderPos();
+</script>
+</body>
+</html>

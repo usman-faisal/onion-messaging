@@ -8,6 +8,7 @@ import (
 	"usman-faisal/onion-messaging/internal/circuit"
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
 	"usman-faisal/onion-messaging/internal/registry"
+	"usman-faisal/onion-messaging/internal/trace"
 	"usman-faisal/onion-messaging/internal/transport"
 )
 
@@ -22,6 +23,7 @@ func (n *Node) Serve(ln net.Listener) {
 			continue
 		}
 
+		trace.Conn(conn, trace.Event{Kind: "accept"})
 		go n.handleInbound(conn)
 	}
 }
@@ -33,10 +35,13 @@ func (n *Node) handleExtend(c *circuit.CircuitRoute, data []byte) error {
 	}
 
 	port := hsMsg.DestPort
+	trace.Emit(trace.Event{Kind: "extend", Circuit: c.Session.CircuitID, Dest: int(port)})
 	next, err := net.Dial("tcp", registry.Addr(int(port)))
 	if err != nil {
 		return err
 	}
+
+	trace.Conn(next, trace.Event{Kind: "dial", Dest: int(port)})
 
 	cid := keyexchange.GenCircuitID()
 	if err := keyexchange.WriteHandshake(next, cid, transport.MsgHandshakeInit, hsMsg.HsMsg); err != nil {
@@ -51,16 +56,21 @@ func (n *Node) handleExtend(c *circuit.CircuitRoute, data []byte) error {
 
 	c.Next = &circuit.CircuitKey{Conn: next, CircuitID: cid}
 	n.circuits.Append(c.Next, c)
+	trace.Conn(next, trace.Event{Kind: "route", Circuit: c.Session.CircuitID, Next: cid, Dest: int(port)})
 	go n.handleInbound(next)
 
-	return c.Session.Send(transport.Message{
-		MessageType: transport.MsgHandshakeResp,
-		Message:     reply,
-	}, transport.CmdRelay)
+	b, err := transport.WrapMessage(reply, transport.MsgHandshakeResp)
+	if err != nil {
+		return err
+	}
+	return c.Session.Send(b)
 }
 
 func (n *Node) handleInbound(conn net.Conn) {
-	defer conn.Close()
+	defer func() {
+		trace.Conn(conn, trace.Event{Kind: "close"})
+		conn.Close()
+	}()
 	for {
 		cell, err := transport.ReadFrame(conn)
 		if err != nil {
@@ -79,10 +89,13 @@ func (n *Node) handleInbound(conn net.Conn) {
 
 			// came from next send backward
 			if c.Next != nil && *c.Next == targetKey {
-				if err := c.Session.Send(transport.Message{
-					MessageType: transport.MsgTransport,
-					Message:     cell.Payload,
-				}, transport.CmdRelay); err != nil {
+				trace.Emit(trace.Event{Kind: "backward", Circuit: cell.CircuitID, Next: c.Session.CircuitID})
+				b, err := transport.WrapMessage(cell.Payload, transport.MsgTransport)
+				if err != nil {
+					log.Printf("relay backward: %v", err)
+					return
+				}
+				if err := c.Session.Send(b); err != nil {
 					log.Printf("relay backward: %v", err)
 					return
 				}
@@ -111,9 +124,11 @@ func (n *Node) handleInbound(conn net.Conn) {
 
 			case transport.MsgTransport:
 				if c.Next == nil {
+					trace.Emit(trace.Event{Kind: "deliver", Circuit: cell.CircuitID, Text: string(m.Message)})
 					log.Printf("received: %s", m.Message) // last hop
 					continue
 				}
+				trace.Emit(trace.Event{Kind: "forward", Circuit: cell.CircuitID, Next: c.Next.CircuitID})
 				if err := transport.WriteFrame(c.Next.Conn, &transport.Cell{
 					CircuitID: c.Next.CircuitID,
 					C:         transport.CmdRelay,

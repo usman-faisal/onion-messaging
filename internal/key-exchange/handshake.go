@@ -5,6 +5,7 @@ import (
 	"fmt"
 	mathrand "math/rand/v2"
 	"net"
+	"usman-faisal/onion-messaging/internal/trace"
 	"usman-faisal/onion-messaging/internal/transport"
 
 	"github.com/flynn/noise"
@@ -36,6 +37,7 @@ func InitiateHandshake(conn net.Conn, peerStatic []byte) (*Session, error) {
 	circID := GenCircuitID()
 
 	// handshake # 1
+	trace.Emit(trace.Event{Kind: "handshake", Key: trace.Fingerprint(peerStatic)})
 	msg, _, _, err := hs.WriteMessage(nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("handshake msg 1: %w", err)
@@ -58,6 +60,7 @@ func InitiateHandshake(conn net.Conn, peerStatic []byte) (*Session, error) {
 		return nil, fmt.Errorf("handshake msg 2: %w", err)
 	}
 
+	trace.Conn(conn, trace.Event{Kind: "session", Circuit: circID, Key: trace.Fingerprint(peerStatic)})
 	return &Session{conn: conn, send: cs1, recv: cs2, CircuitID: circID, PeerStatic: peerStatic}, nil
 }
 
@@ -88,6 +91,7 @@ func Respond(conn net.Conn, identity noise.DHKey, cell transport.Cell) (*Session
 		return nil, fmt.Errorf("send handshake msg 2: %w", err)
 	}
 
+	trace.Conn(conn, trace.Event{Kind: "session", Circuit: cell.CircuitID})
 	return &Session{
 		conn:      conn,
 		send:      cs2,

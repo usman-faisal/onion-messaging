@@ -3,6 +3,8 @@ package transport
 import (
 	"encoding/binary"
 	"io"
+
+	"usman-faisal/onion-messaging/internal/trace"
 )
 
 func WriteFrame(w io.Writer, c *Cell) error {
@@ -10,6 +12,8 @@ func WriteFrame(w io.Writer, c *Cell) error {
 	if err != nil {
 		return err
 	}
+
+	trace.Cell("send", w, c.CircuitID, c.C.String(), c.Payload)
 
 	_, err = w.Write(frame)
 	return err
@@ -29,5 +33,7 @@ func ReadFrame(r io.Reader) (Cell, error) {
 		return Cell{}, err
 	}
 
-	return *UnwrapCell(frame), nil
+	c := UnwrapCell(frame)
+	trace.Cell("recv", r, c.CircuitID, c.C.String(), c.Payload)
+	return *c, nil
 }
