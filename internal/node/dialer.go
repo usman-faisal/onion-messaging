@@ -10,12 +10,14 @@ import (
 
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
 	"usman-faisal/onion-messaging/internal/registry"
+	"usman-faisal/onion-messaging/internal/trace"
 	"usman-faisal/onion-messaging/internal/transport"
 )
 
 func (n *Node) Dial(node registry.Node) (*keyexchange.Session, error) {
 	addr := registry.Addr(node.Port)
 	conn := dialWithRetry(addr)
+	trace.Conn(conn, trace.Event{Kind: "dial", Dest: node.Port})
 	log.Println("connected to peer on", addr)
 
 	sess, err := keyexchange.InitiateHandshake(conn, node.StaticPub)
@@ -43,6 +45,7 @@ func SendLines(sess *keyexchange.Session, hops []hop, r io.Reader) error {
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		b := []byte(scanner.Text() + "\n")
+		trace.Emit(trace.Event{Kind: "typed", Text: scanner.Text()})
 		m, err := transport.WrapMessage(b, transport.MsgTransport)
 		if err != nil {
 			return err

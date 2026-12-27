@@ -43,6 +43,25 @@ In a second terminal, send messages to node 9004 through the other three:
 
 Type a message and press Enter. It shows up in the first terminal as `received: ...`. Press Ctrl+D to stop sending, and Ctrl+C in the first terminal to stop the nodes.
 
+## Watch it work
+
+The visualizer shows every step each node takes: connections, key exchanges, layers going on and coming off, route lookups and forwarded cells. Start it first, in its own terminal:
+
+```bash
+./onion -ui 8080
+```
+
+Open http://127.0.0.1:8080, then run the nodes and the client as above with `-trace 8080` added:
+
+```bash
+(for p in 9001 9002 9003 9004; do ./onion -listen $p -trace 8080 & sleep 1; done; wait)
+./onion -peer 9004 -trace 8080   # in another terminal
+```
+
+It plays back slowly, since the real thing takes milliseconds. Pause, step with the arrow keys, or click any step to see its raw bytes.
+
+`-trace` is for debugging only. It reports plaintext and routes, which is exactly what onion routing hides. It's off by default and only ever sends to this machine.
+
 ## How it works
 
 **Finding nodes.** `registry.json` is a simple shared phone book that maps each port to that node's public key. Nodes add themselves when they start. The client picks three random relays from it, leaving out itself and the target.
@@ -75,6 +94,8 @@ The header is plain text so relays can route it. Everything inside a relay cell'
 - `internal/circuit/`: the table relays use to route each circuit
 - `internal/registry/`: the phone book, plus picking nodes for a circuit
 - `internal/transport/`: cells, messages, and reading and writing them over a connection
+- `internal/trace/`: reports each step to the visualizer, when turned on
+- `internal/ui/`: the visualizer's server and web page
 
 ## What's next
 

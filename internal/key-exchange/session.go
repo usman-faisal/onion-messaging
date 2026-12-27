@@ -3,6 +3,7 @@ package keyexchange
 import (
 	"fmt"
 	"net"
+	"usman-faisal/onion-messaging/internal/trace"
 	"usman-faisal/onion-messaging/internal/transport"
 
 	"github.com/flynn/noise"
@@ -21,6 +22,7 @@ func (s *Session) Send(b []byte) error {
 	if err != nil {
 		return fmt.Errorf("encrypt message: %w", err)
 	}
+	s.traceLayer("encrypt", b, ct)
 
 	return transport.WriteFrame(s.conn, &transport.Cell{
 		CircuitID: s.CircuitID,
@@ -38,7 +40,24 @@ func (s *Session) Receive() ([]byte, error) {
 }
 
 func (s *Session) Decrypt(ct []byte) ([]byte, error) {
-	return s.recv.Decrypt(nil, nil, ct)
+	pt, err := s.recv.Decrypt(nil, nil, ct)
+	if err != nil {
+		return nil, err
+	}
+	s.traceLayer("decrypt", pt, ct)
+	return pt, nil
+}
+
+func (s *Session) traceLayer(kind string, plaintext, ciphertext []byte) {
+	m, err := transport.UnwrapMessage(plaintext)
+	if err != nil {
+		return
+	}
+	in, out := m.Message, ciphertext
+	if kind == "decrypt" {
+		in, out = out, in
+	}
+	trace.Layer(kind, s.PeerStatic, m.MessageType.String(), in, out)
 }
 
 func (s *Session) Close() error {

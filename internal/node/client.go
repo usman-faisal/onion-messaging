@@ -5,6 +5,7 @@ import (
 	"os"
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
 	"usman-faisal/onion-messaging/internal/registry"
+	"usman-faisal/onion-messaging/internal/trace"
 	"usman-faisal/onion-messaging/internal/transport"
 
 	"github.com/flynn/noise"
@@ -12,6 +13,7 @@ import (
 
 type hop struct {
 	send, recv *noise.CipherState
+	pub        []byte
 }
 
 func buildMsg(msg []byte, cc []hop, msgType transport.MessageType, pos int) []byte {
@@ -27,6 +29,7 @@ func buildMsg(msg []byte, cc []hop, msgType transport.MessageType, pos int) []by
 	if err != nil {
 		log.Fatal(err)
 	}
+	trace.Layer("encrypt", hop.pub, msgType.String(), msg, enc)
 	return buildMsg(enc, cc, transport.MsgTransport, pos-1)
 }
 
@@ -41,6 +44,9 @@ func peelMsg(b []byte, cc []hop, pos int) []byte {
 	pt, err := cc[pos].recv.Decrypt(nil, nil, m.Message)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if inner, err := transport.UnwrapMessage(pt); err == nil {
+		trace.Layer("decrypt", cc[pos].pub, inner.MessageType.String(), m.Message, inner.Message)
 	}
 	return peelMsg(pt, cc, pos+1)
 }
@@ -58,6 +64,7 @@ func buildHandshake(sess *keyexchange.Session, nodes []registry.Node) []hop {
 			log.Fatal(err)
 		}
 
+		trace.Emit(trace.Event{Kind: "handshake", Key: trace.Fingerprint(node.StaticPub)})
 		handshakeMsg := transport.WrapHandshakeMessage(uint16(node.Port), msg)
 
 		enc := buildMsg(handshakeMsg, hops, transport.MsgExtend, len(hops)-1)
@@ -78,13 +85,20 @@ func buildHandshake(sess *keyexchange.Session, nodes []registry.Node) []hop {
 			log.Fatal(err)
 		}
 
-		hops = append(hops, hop{send: send, recv: recv})
+		trace.Emit(trace.Event{Kind: "session", Key: trace.Fingerprint(node.StaticPub)})
+		hops = append(hops, hop{send: send, recv: recv, pub: node.StaticPub})
 	}
 
 	return hops
 }
 
 func RunClient(client *Node, nodes []registry.Node) {
+	path := make([]trace.Hop, len(nodes))
+	for i, n := range nodes {
+		path[i] = trace.Hop{Port: n.Port, Key: trace.Fingerprint(n.StaticPub)}
+	}
+	trace.Emit(trace.Event{Kind: "path", Path: path})
+
 	sess, err := client.Dial(nodes[0])
 	if err != nil {
 		log.Fatal(err)

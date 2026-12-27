@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -12,6 +13,8 @@ import (
 	keyexchange "usman-faisal/onion-messaging/internal/key-exchange"
 	"usman-faisal/onion-messaging/internal/node"
 	"usman-faisal/onion-messaging/internal/registry"
+	"usman-faisal/onion-messaging/internal/trace"
+	"usman-faisal/onion-messaging/internal/ui"
 
 	"github.com/flynn/noise"
 )
@@ -30,34 +33,69 @@ func parsePort(name, value string) (int, error) {
 	return p, nil
 }
 
-func parsePorts() (listenPort int, peerPort int, err error) {
-	listenFlag := flag.String("listen", "", "port to listen on")
-	peerFlag := flag.String("peer", "", "peer port to dial")
+type ports struct {
+	listen, peer, ui, trace int
+}
+
+func parsePorts() (ports, error) {
+	var p ports
+	flags := []struct {
+		name, usage string
+		dst         *int
+		value       *string
+	}{
+		{name: "listen", usage: "port to listen on", dst: &p.listen},
+		{name: "peer", usage: "peer port to dial", dst: &p.peer},
+		{name: "ui", usage: "port to serve the visualizer on, instead of running a node", dst: &p.ui},
+		{name: "trace", usage: "port of a running visualizer to report every step to (debug only)", dst: &p.trace},
+	}
+	for i := range flags {
+		flags[i].value = flag.String(flags[i].name, "", flags[i].usage)
+	}
 	flag.Parse()
 
-	if *listenFlag == "" && *peerFlag == "" {
-		return 0, 0, errors.New("at least one of -listen or -peer is required")
+	for _, f := range flags {
+		var err error
+		if *f.dst, err = parsePort(f.name, *f.value); err != nil {
+			return ports{}, err
+		}
 	}
 
-	listenPort, err = parsePort("listen", *listenFlag)
-	if err != nil {
-		return 0, 0, err
+	if p.ui != 0 {
+		if p.listen != 0 || p.peer != 0 || p.trace != 0 {
+			return ports{}, errors.New("-ui runs on its own, without -listen, -peer or -trace")
+		}
+		return p, nil
 	}
-
-	peerPort, err = parsePort("peer", *peerFlag)
-	if err != nil {
-		return 0, 0, err
+	if p.listen == 0 && p.peer == 0 {
+		return ports{}, errors.New("at least one of -listen, -peer or -ui is required")
 	}
+	return p, nil
+}
 
-	return listenPort, peerPort, nil
+func startTrace(p ports) error {
+	name := strconv.Itoa(p.listen)
+	if p.listen == 0 {
+		name = fmt.Sprintf("client-%d", os.Getpid())
+	}
+	if err := trace.Start(name, p.trace); err != nil {
+		return err
+	}
+	log.SetOutput(io.MultiWriter(os.Stderr, trace.LogWriter{}))
+	log.Printf("tracing to port %d: plaintext and routes are visible there", p.trace)
+	return nil
 }
 
 func main() {
-	listenPort, peerPort, err := parsePorts()
+	p, err := parsePorts()
 	if err != nil {
 		log.Printf("%v", err)
-		log.Fatalf("usage: %s [-listen <port>] [-peer <port>]", os.Args[0])
+		log.Fatalf("usage: %s [-listen <port>] [-peer <port>] [-trace <port>] | -ui <port>", os.Args[0])
 	}
+	if p.ui != 0 {
+		log.Fatal(ui.Run(p.ui))
+	}
+	listenPort, peerPort := p.listen, p.peer
 
 	var identity noise.DHKey
 	if listenPort != 0 {
@@ -68,6 +106,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to load identity: %v", err)
 	}
+
+	if p.trace != 0 {
+		if err := startTrace(p); err != nil {
+			log.Fatalf("failed to start tracing: %v", err)
+		}
+	}
+	trace.Emit(trace.Event{Kind: "start", Dest: listenPort, Key: trace.Fingerprint(identity.Public)})
 
 	n := node.New(identity)
 
