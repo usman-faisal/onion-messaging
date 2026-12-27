@@ -46,11 +46,7 @@ func SendLines(sess *keyexchange.Session, hops []hop, r io.Reader) error {
 	for scanner.Scan() {
 		b := []byte(scanner.Text() + "\n")
 		trace.Emit(trace.Event{Kind: "typed", Text: scanner.Text()})
-		m, err := transport.WrapMessage(b, transport.MsgTransport)
-		if err != nil {
-			return err
-		}
-		msg := buildMsg(m, hops, transport.MsgTransport, len(hops)-1)
+		msg := buildMsg(b, hops, transport.MsgTransport, len(hops)-1)
 		if err := sess.Send(msg); err != nil {
 			log.Printf("failed to send message: %v", err)
 		}
