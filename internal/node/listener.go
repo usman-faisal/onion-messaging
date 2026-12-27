@@ -53,10 +53,11 @@ func (n *Node) handleExtend(c *circuit.CircuitRoute, data []byte) error {
 	n.circuits.Append(c.Next, c)
 	go n.handleInbound(next)
 
-	return c.Session.Send(transport.Message{
-		MessageType: transport.MsgHandshakeResp,
-		Message:     reply,
-	}, transport.CmdRelay)
+	b, err := transport.WrapMessage(reply, transport.MsgHandshakeResp)
+	if err != nil {
+		return err
+	}
+	return c.Session.Send(b)
 }
 
 func (n *Node) handleInbound(conn net.Conn) {
@@ -79,10 +80,12 @@ func (n *Node) handleInbound(conn net.Conn) {
 
 			// came from next send backward
 			if c.Next != nil && *c.Next == targetKey {
-				if err := c.Session.Send(transport.Message{
-					MessageType: transport.MsgTransport,
-					Message:     cell.Payload,
-				}, transport.CmdRelay); err != nil {
+				b, err := transport.WrapMessage(cell.Payload, transport.MsgTransport)
+				if err != nil {
+					log.Printf("relay backward: %v", err)
+					return
+				}
+				if err := c.Session.Send(b); err != nil {
 					log.Printf("relay backward: %v", err)
 					return
 				}

@@ -62,12 +62,12 @@ func buildHandshake(sess *keyexchange.Session, nodes []registry.Node) []hop {
 
 		enc := buildMsg(handshakeMsg, hops, transport.MsgExtend, len(hops)-1)
 
-		err = sess.SendBytes(enc, transport.CmdRelay)
+		err = sess.Send(enc)
 		if err != nil {
 			log.Fatal(err)
 		}
 
-		m, err := sess.RecieveBytes()
+		m, err := sess.Receive()
 		if err != nil {
 			log.Fatal(err)
 		}
